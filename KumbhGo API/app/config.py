@@ -10,7 +10,9 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 
 class Config:
-    APP_ENV = os.getenv("APP_ENV", "development")
+    # Local development is selected explicitly by .env.example. If a deployed
+    # process forgets APP_ENV, assume production and validate its configuration.
+    APP_ENV = os.getenv("APP_ENV", "production").strip().lower()
     API_VERSION = "1.0.0"
     SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-in-production")
@@ -24,7 +26,7 @@ class Config:
     OTP_PROVIDER = os.getenv("OTP_PROVIDER", "disabled")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=15)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
-    JWT_COOKIE_SECURE = APP_ENV == "production"
+    JWT_COOKIE_SECURE = APP_ENV not in {"development", "testing"}
     JWT_COOKIE_SAMESITE = "Lax"
     JWT_REFRESH_COOKIE_PATH = "/api/v1/auth"
     JWT_REFRESH_CSRF_COOKIE_PATH = "/"
@@ -60,8 +62,11 @@ class TestingConfig(Config):
 
 
 def validate_production(config):
-    if config["APP_ENV"] != "production":
+    environment = str(config.get("APP_ENV", "")).strip().lower()
+    if environment in {"development", "testing"}:
         return
+    if not environment:
+        raise RuntimeError("APP_ENV must be explicitly configured")
     errors = []
     for key in ("SECRET_KEY", "JWT_SECRET_KEY"):
         value = config[key]

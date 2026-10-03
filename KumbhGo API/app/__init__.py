@@ -29,7 +29,12 @@ def error_response(code, message, status, fields=None):
 def create_app(config_object=None):
     app = Flask(__name__)
     app.config.from_object(config_object or Config)
+    app.config["APP_ENV"] = str(app.config.get("APP_ENV", "")).strip().lower()
     validate_production(app.config)
+    app.config["JWT_COOKIE_SECURE"] = app.config["APP_ENV"] not in {
+        "development",
+        "testing",
+    }
 
     sentry_dsn = os.getenv("SENTRY_DSN", "").strip()
     if sentry_dsn:
@@ -111,7 +116,7 @@ def create_app(config_object=None):
         result.headers["X-Frame-Options"] = "DENY"
         result.headers["Referrer-Policy"] = "no-referrer"
         result.headers["Cache-Control"] = "no-store"
-        if app.config["APP_ENV"] == "production":
+        if app.config["APP_ENV"] not in {"development", "testing"}:
             result.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains"
             )

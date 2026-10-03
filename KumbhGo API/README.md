@@ -1,6 +1,6 @@
 # KumbhGo API
 
-Flask REST API for the KumbhGo mobile applications. The public API is versioned under `/api/v1` and uses PostgreSQL in deployed environments. SQLite is used only as a zero-setup local fallback.
+Flask REST API for the KumbhGo mobile applications. The public API is versioned under `/api/v1` and uses PostgreSQL in deployed environments. SQLite is available in the explicit development configuration. If `APP_ENV` is omitted, the API applies production validation and requires production services.
 
 ## Local setup
 

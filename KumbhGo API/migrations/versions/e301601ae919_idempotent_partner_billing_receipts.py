@@ -9,6 +9,7 @@ Create Date: 2026-10-03 16:19:34.844252
 from alembic import op
 import sqlalchemy as sa
 from datetime import datetime, timezone
+import logging
 import uuid
 
 
@@ -17,6 +18,7 @@ revision = "e301601ae919"
 down_revision = "2b7694823b46"
 branch_labels = None
 depends_on = None
+logger = logging.getLogger("alembic.runtime.migration")
 
 
 def upgrade():
@@ -76,17 +78,36 @@ def upgrade():
         sa.column("created_at"),
         sa.column("updated_at"),
     )
-    for row in connection.execute(
-        sa.select(subscriptions).where(subscriptions.c.billing_reference.is_not(None))
-    ).mappings():
+    seen_references = set()
+    skipped_duplicates = 0
+    rows = connection.execute(
+        sa.select(subscriptions)
+        .where(subscriptions.c.billing_reference.is_not(None))
+        .order_by(subscriptions.c.billing_reference, subscriptions.c.partner_id)
+    ).mappings()
+    for row in rows:
+        reference = row["billing_reference"]
+        # Older code did not enforce global uniqueness. Keep one deterministic
+        # receipt row for a reused legacy reference; the subscription itself
+        # retains its original value and new writes are globally unique.
+        if reference in seen_references:
+            skipped_duplicates += 1
+            continue
+        seen_references.add(reference)
         connection.execute(
             receipts.insert().values(
                 id=str(uuid.uuid4()),
                 partner_id=row["partner_id"],
-                billing_reference=row["billing_reference"],
+                billing_reference=reference,
                 created_at=now,
                 updated_at=now,
             )
+        )
+    if skipped_duplicates:
+        logger.warning(
+            f"Skipped {skipped_duplicates} duplicate legacy partner billing "
+            "reference(s) while creating the unique receipt ledger. Review the "
+            "affected subscriptions before allowing future renewals.",
         )
 
 

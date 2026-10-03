@@ -1,4 +1,5 @@
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 from flask import Blueprint, request
 from .. import error_response, response
 from ..extensions import db
@@ -15,7 +16,7 @@ from ..models import (
 from ..models.catalog import MenuItem, Review, Room
 from ..models.entities import utc_now
 from ..services.sessions import aware
-from ..services.discovery import discover, filtered, page_data, owner_published
+from ..services.discovery import discover, filtered_page, page_data, owner_published
 from ..services.inventory import room_remaining
 from ..schemas.common import timestamp
 from ..utils.api import list_response
@@ -117,7 +118,12 @@ def hotel_availability(item_id):
         return item
     start = timestamp(request.args.get("check_in"), "check_in")
     end = timestamp(request.args.get("check_out"), "check_out")
-    if end.date() <= start.date() or end - start > timedelta(days=30):
+    india = ZoneInfo("Asia/Kolkata")
+    nights = (end.astimezone(india).date() - start.astimezone(india).date()).days
+    if (
+        not 1 <= nights <= 30
+        or end - start > timedelta(days=30)
+    ):
         return error_response(
             "VALIDATION_ERROR", "Use a stay between 1 and 30 nights", 400
         )
@@ -184,5 +190,5 @@ def search():
         ("places", Place),
         ("bus_routes", BusRoute),
     ):
-        groups[key], pages[key] = page_data(filtered(model.query, model))
+        groups[key], pages[key] = filtered_page(model.query, model)
     return response(groups, pagination=pages)

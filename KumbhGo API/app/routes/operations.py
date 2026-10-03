@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 
 from flask import Blueprint, request
 from flask_jwt_extended import get_jwt_identity
@@ -13,6 +14,7 @@ from ..services.notifications import notify
 from ..utils.api import auth_required, list_response
 
 operations_bp = Blueprint("operations", __name__, url_prefix="/api/v1")
+MAX_BOOKING_METADATA_BYTES = 4096
 
 
 @operations_bp.post("/rickshaw/estimate")
@@ -51,6 +53,8 @@ def nearby_drivers():
             DriverProfile.user_id.not_in(enrolled) | DriverProfile.user_id.in_(eligible),
         ),
         DriverProfile,
+        serializer=lambda driver: {"id": driver.id, "available": driver.available},
+        distance_precision=0,
     )
 
 
@@ -169,8 +173,17 @@ def lost_found_item(item_id):
 @auth_required()
 def create_booking():
     data = payload()
-    if not isinstance(data.get("metadata", {}), dict):
+    metadata = data.get("metadata", {})
+    if not isinstance(metadata, dict):
         fail("metadata", "Use an object")
+    try:
+        metadata_size = len(
+            json.dumps(metadata, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        )
+    except (TypeError, ValueError):
+        fail("metadata", "Use valid JSON values")
+    if metadata_size > MAX_BOOKING_METADATA_BYTES:
+        fail("metadata", f"Limit metadata to {MAX_BOOKING_METADATA_BYTES} bytes")
     required = ["service_type", "service_id"]
     missing = [field for field in required if not data.get(field)]
     if missing:

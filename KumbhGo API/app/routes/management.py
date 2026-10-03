@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from flask import Blueprint, g
 from flask_jwt_extended import get_jwt_identity
 from werkzeug.exceptions import Forbidden, NotFound, BadRequest, Conflict
@@ -148,13 +149,17 @@ def set_availability(business_id, room_id):
         raise BadRequest(
             "Provide date YYYY-MM-DD and available between 0 and room quantity"
         ) from None
-    start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+    night_end = datetime.combine(
+        day + timedelta(days=1),
+        datetime.min.time(),
+        tzinfo=ZoneInfo("Asia/Kolkata"),
+    ).astimezone(timezone.utc)
     booked = Booking.query.filter(
         Booking.service_type == "hotel",
         Booking.service_id == room.id,
         Booking.status.in_(["pending", "confirmed"]),
-        Booking.start_time < start + timedelta(days=1),
-        Booking.end_time >= start + timedelta(days=1),
+        Booking.start_time < night_end,
+        Booking.end_time >= night_end,
     ).count()
     if available < booked:
         raise Conflict("Cannot reduce inventory below active reservations")

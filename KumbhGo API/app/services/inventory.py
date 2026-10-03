@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from werkzeug.exceptions import BadRequest, Conflict, NotFound
 from ..extensions import db
 from ..models import Booking, Hotel, Parking
@@ -6,6 +7,8 @@ from ..models.catalog import Room, HotelAvailability
 from ..models.entities import utc_now
 from .discovery import owner_published
 from .sessions import aware
+
+INDIA_TZ = ZoneInfo("Asia/Kolkata")
 
 
 def active_reservations(service_id, kind, start, end):
@@ -20,16 +23,20 @@ def active_reservations(service_id, kind, start, end):
 
 def room_remaining(room, start, end):
     remaining = room.quantity
-    day = start.date()
-    while day < end.date():
+    local_start = aware(start).astimezone(INDIA_TZ)
+    local_end = aware(end).astimezone(INDIA_TZ)
+    day = local_start.date()
+    while day < local_end.date():
         row = HotelAvailability.query.filter_by(room_id=room.id, date=day).first()
-        night = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+        night_end = datetime.combine(
+            day + timedelta(days=1), datetime.min.time(), tzinfo=INDIA_TZ
+        ).astimezone(timezone.utc)
         occupied = Booking.query.filter(
             Booking.service_id == room.id,
             Booking.service_type == "hotel",
             Booking.status.in_(["pending", "confirmed"]),
-            Booking.start_time < night + timedelta(days=1),
-            Booking.end_time >= night + timedelta(days=1),
+            Booking.start_time < night_end,
+            Booking.end_time >= night_end,
         ).count()
         remaining = min(
             remaining, (min(room.quantity, row.available) if row else 0) - occupied
@@ -72,7 +79,10 @@ def reserve(data, user_id, start, end):
             or not owner_published(db.session.get(Hotel, room.hotel_id))
         ):
             raise NotFound("Available room not found")
-        if end.date() <= start.date():
+        local_start = aware(start).astimezone(INDIA_TZ)
+        local_end = aware(end).astimezone(INDIA_TZ)
+        nights = (local_end.date() - local_start.date()).days
+        if not 1 <= nights <= 30:
             raise BadRequest("Stay must include at least one night")
         guests = data.get("metadata", {}).get("guests", 1)
         if (

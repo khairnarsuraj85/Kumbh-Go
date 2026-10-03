@@ -31,6 +31,12 @@ def specification():
     ):
         spec.components.schema(name, schema=schema)
     hidden = {"password_hash", "code_hash", "refresh_jti", "token"}
+    public_endpoints = {
+        "partners.partner_catalog",
+        "journeys.options",
+        "partner_services.services",
+        "partner_services.service_detail",
+    }
     for mapper in db.Model.registry.mappers:
         model = mapper.class_
         if model.__name__ in {
@@ -154,12 +160,18 @@ def specification():
                 "operations.lost_found",
                 "operations.lost_found_item",
                 "uploads.download",
-            }
+            } and rule.endpoint not in public_endpoints
+            if rule.endpoint == "auth.csrf":
+                security = [{"refreshCookie": []}]
+            elif rule.endpoint == "auth.refresh":
+                security = [{"bearerAuth": []}, {"refreshCookie": []}]
+            else:
+                security = [{"bearerAuth": []}] if protected else []
             operation = {
                 "summary": rule.endpoint.split(".")[-1].replace("_", " ").capitalize(),
                 "operationId": rule.endpoint + "." + method.lower(),
                 "tags": [rule.endpoint.split(".")[0]],
-                "security": [{"bearerAuth": []}] if protected else [],
+                "security": security,
                 "parameters": [
                     {
                         "name": arg,
@@ -311,7 +323,6 @@ def specification():
                     },
                 }
             if rule.endpoint == "auth.refresh":
-                operation["security"] = [{"bearerAuth": []}, {"refreshCookie": []}]
                 operation["parameters"] += [
                     {
                         "name": "X-CSRF-TOKEN",
