@@ -10,9 +10,9 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 
 class Config:
-    # Local development is selected explicitly by .env.example. If a deployed
-    # process forgets APP_ENV, assume production and validate its configuration.
-    APP_ENV = os.getenv("APP_ENV", "production").strip().lower()
+    # Keep direct local Flask runs on the documented SQLite fallback. The
+    # Docker image selects production by default; other deployments must set it.
+    APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
     API_VERSION = "1.0.0"
     SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-in-production")

@@ -1,6 +1,6 @@
 # KumbhGo API
 
-Flask REST API for the KumbhGo mobile applications. The public API is versioned under `/api/v1` and uses PostgreSQL in deployed environments. SQLite is available in the explicit development configuration. If `APP_ENV` is omitted, the API applies production validation and requires production services.
+Flask REST API for the KumbhGo mobile applications. The public API is versioned under `/api/v1` and uses PostgreSQL in deployed environments. Direct local runs default to the SQLite development configuration. The Docker image defaults to production; set `APP_ENV=production` for other deployed environments so production validation is applied.
 
 ## Local setup
 
