@@ -1,0 +1,229 @@
+name: KumbhGo verification
+on:
+  push:
+    branches: [kumbh-mitra-main, KumbhGO-UI]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    branches: [kumbh-mitra-main, KumbhGO-UI]
+  workflow_dispatch:
+    inputs:
+      preview_run_id:
+        description: 'Optional verified APK run to reuse for UI-only test changes (mobile source must match)'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: kumbhgo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan delivery commits with Gitleaks
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/kumbhgo-gitleaks"
+          cd "$RUNNER_TEMP/kumbhgo-gitleaks"
+          curl --fail --location --output gitleaks_8.30.1_linux_x64.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          curl --fail --location --output checksums.txt https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt
+          grep 'gitleaks_8.30.1_linux_x64.tar.gz$' checksums.txt | sha256sum --check
+          tar -xzf gitleaks_8.30.1_linux_x64.tar.gz
+          ./gitleaks git "$GITHUB_WORKSPACE" --log-opts="33382c8..HEAD" --redact --no-banner
+  mobile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [KumbhGo, KumbhGoPartner]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --silent
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: kumbh_test
+          POSTGRES_USER: test_runner
+          POSTGRES_PASSWORD: ci_ephemeral_only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://test_runner:ci_ephemeral_only@localhost:5432/kumbh_test
+      TEST_DATABASE_URL: postgresql+psycopg://test_runner:ci_ephemeral_only@localhost:5432/kumbh_test
+      APP_ENV: testing
+    defaults:
+      run:
+        working-directory: KumbhGo API
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m ruff check app tests
+      - run: python -m flask --app run db upgrade
+      - run: python -m flask --app run db check
+      - run: python -m flask --app run db downgrade base
+      - run: python -m flask --app run db upgrade
+      - run: python -m pytest -q
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable CI configuration
+        shell: bash
+        run: |
+          python - <<'PY'
+          import secrets
+          from pathlib import Path
+          Path(".env").write_text("\n".join(k+"="+secrets.token_urlsafe(36) for k in ("POSTGRES_PASSWORD","SECRET_KEY","JWT_SECRET_KEY"))+"\n")
+          PY
+      - run: docker compose up --build -d --wait --wait-timeout 180
+      - run: curl --fail http://localhost:5000/api/v1/health && curl --fail http://localhost:5000/api/v1/ready
+      - run: docker compose exec -T api python -m flask --app run db check
+      - if: always()
+        run: docker compose logs --no-color api
+      - if: always()
+        run: docker compose down -v
+  android:
+    if: ${{ !inputs.preview_run_id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [KumbhGo, KumbhGoPartner]
+    env:
+      KUMBHGO_API_URL: http://localhost:5000
+      APP_ENV: development
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - run: npm ci
+      - run: npm run configure
+      - name: Create disposable preview signing key
+        run: keytool -genkeypair -v -storetype JKS -keystore android/app/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -dname "CN=KumbhGo Development,O=Development,C=IN"
+      - run: chmod +x android/gradlew && cd android && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+      - name: Check bundled JavaScript and APK signature
+        run: |
+          unzip -l android/app/build/outputs/apk/release/app-release.apk | grep assets/index.android.bundle
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify android/app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-android-usb-preview
+          path: ${{ matrix.app }}/android/app/build/outputs/apk/release/*.apk
+  android-ui:
+    if: ${{ always() && !cancelled() && github.ref_name == 'KumbhGO-UI' && (needs.android.result == 'success' || inputs.preview_run_id) }}
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [KumbhGo, KumbhGoPartner]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify reused APK source is identical
+        if: inputs.preview_run_id
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_RUN_ID: ${{ inputs.preview_run_id }}
+        shell: bash
+        run: |
+          [[ "$APK_RUN_ID" =~ ^[0-9]+$ ]]
+          SOURCE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APK_RUN_ID" --jq .head_sha)
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git diff --quiet "$SOURCE_SHA" HEAD -- KumbhGo KumbhGoPartner
+          echo "Mobile source matches APK build $SOURCE_SHA"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.app }}-android-usb-preview
+          path: preview
+          run-id: ${{ inputs.preview_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Start disposable preview API
+        shell: bash
+        run: |
+          python -m pip install -r "KumbhGo API/requirements.txt"
+          python - <<'PY'
+          import secrets
+          from pathlib import Path
+          Path("KumbhGo API/.env").write_text("APP_ENV=development\nDATABASE_URL=sqlite:///ui-preview.db\n"+"\n".join(k+"="+secrets.token_urlsafe(36) for k in ("SECRET_KEY","JWT_SECRET_KEY"))+"\n")
+          PY
+          cd "KumbhGo API"
+          python -m flask --app run db upgrade
+          python -m flask --app run seed-demo
+          python run.py > "$RUNNER_TEMP/api-ui.log" 2>&1 &
+          for attempt in $(seq 1 15); do curl --fail http://localhost:5000/api/v1/ready && break; sleep 1; done
+          curl --fail http://localhost:5000/api/v1/ready
+      - name: Enable Android emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Android appearance and safe-area smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r preview/app-release.apk
+            adb reverse tcp:5000 tcp:5000
+            python scripts/android_ui_smoke.py "${{ matrix.app }}"
+      - name: Upload Android UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-ui-evidence
+          path: ui-evidence/${{ matrix.app }}

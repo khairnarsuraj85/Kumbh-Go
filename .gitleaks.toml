@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public AsyncStorage preference namespace, not an authentication key"
+condition = "AND"
+paths = ['''^KumbhGo(?:Partner)?/src/core/theme/ThemeProvider\.tsx$''']
+regexTarget = "match"
+regexes = ['''THEME_STORAGE_KEY\s*=\s*['"]kumbhgo\.appearance\.v1['"]''']
