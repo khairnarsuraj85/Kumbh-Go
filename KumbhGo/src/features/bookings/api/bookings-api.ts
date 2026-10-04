@@ -12,6 +12,7 @@ export type CreateBookingInput = {
   service_id: string;
   start_time?: string;
   end_time?: string;
+  metadata?: Record<string, unknown>;
 };
 
 export async function createBooking(input: CreateBookingInput) {
@@ -19,5 +20,11 @@ export async function createBooking(input: CreateBookingInput) {
 }
 
 export async function listBookings() {
-  return request<unknown[]>('/bookings');
+  return request<Record<string, unknown>[]>('/bookings');
+}
+
+export function cancelBooking(id: string) {
+  return request(`/bookings/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+  });
 }

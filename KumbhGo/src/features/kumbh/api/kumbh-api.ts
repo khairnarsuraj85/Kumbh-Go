@@ -9,6 +9,8 @@ export type KumbhUpdate = DiscoveryItem & {
   active?: boolean;
 };
 
-export async function listUpdates() {
-  return request<KumbhUpdate[]>('/kumbh/updates');
+export async function listUpdates(limit?: number) {
+  return request<KumbhUpdate[]>(
+    '/kumbh/updates' + (limit ? `?limit=${encodeURIComponent(limit)}` : ''),
+  );
 }

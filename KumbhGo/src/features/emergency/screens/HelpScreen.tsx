@@ -2,8 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { LifeBuoy } from 'lucide-react-native';
+import { useLanguage } from '../../../app/providers/LanguageProvider';
 import { RootNavigation } from '../../../navigation/root-types';
-import { request } from '../../../core/api/api-client';
+import {
+  EmergencyContact,
+  listEmergencyServices,
+} from '../api/emergency-api';
 import {
   Page,
   Heading,
@@ -12,23 +16,25 @@ import {
   Message,
   useKit,
 } from '../../../shared/components/Kit';
+
+const nationalEmergencyContact: EmergencyContact = {
+  id: 'national-emergency-112',
+  name: 'India emergency number · 112',
+  phone: '112',
+  address: 'Police, fire, medical and other emergency assistance.',
+};
+
 export function HelpScreen() {
   const { ui } = useKit();
+  const { t } = useLanguage();
 
   const nav = useNavigation<RootNavigation>();
-  const [items, setItems] = useState<
-    { id: string; name: string; phone: string; address: string }[]
-  >([]);
+  const [items, setItems] = useState<EmergencyContact[]>([]);
   const [error, setError] = useState('');
   const load = async () => {
     try {
-      setItems(
-        (
-          await request<
-            { id: string; name: string; phone: string; address: string }[]
-          >('/emergency')
-        ).data,
-      );
+      const result = await listEmergencyServices();
+      setItems(Array.isArray(result.data) ? result.data : []);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load contacts.');
@@ -37,40 +43,54 @@ export function HelpScreen() {
   useEffect(() => {
     load();
   }, []);
+  const hasNationalNumber = items.some(
+    item => item.phone.replace(/\D/g, '') === nationalEmergencyContact.phone,
+  );
+  const contacts = hasNationalNumber
+    ? items
+    : [...items, nationalEmergencyContact];
   return (
     <Page>
       <Heading
-        eyebrow="HERE WHEN YOU NEED US"
-        title="Help & support"
-        subtitle="Find published contacts and reconnect with what matters."
+        eyebrow={t('HERE WHEN YOU NEED US')}
+        title={t('Help & support')}
+        subtitle={t('Find published contacts and reconnect with what matters.')}
       />
       <Tile
         icon={LifeBuoy}
-        title="Lost & found"
-        description="Browse reports or report a lost or found item."
+        title={t('Lost & found')}
+        description={t('Browse reports or report a lost or found item.')}
         onPress={() => nav.navigate('LostFound')}
       />
       <Message text={error} />
-      {items.map(item => (
+      {contacts.map(item => (
         <View key={item.id} style={ui.card}>
-          <Text style={ui.heading}>{item.name}</Text>
-          <Text style={ui.body}>{item.address}</Text>
+          <Text style={ui.heading}>
+            {item.id === nationalEmergencyContact.id
+              ? t(item.name)
+              : item.name}
+          </Text>
+          <Text style={ui.body}>
+            {item.id === nationalEmergencyContact.id
+              ? t(item.address)
+              : item.address}
+          </Text>
           <Button
-            title={'Call ' + item.phone}
+            title={t('Call {phone}', { phone: item.phone })}
             onPress={() => {
-              Linking.openURL('tel:' + item.phone).catch(() =>
-                setError('Unable to open the dialler.'),
+              const phone = item.phone.replace(/[^\d+]/g, '');
+              if (!/^\+?\d{3,15}$/.test(phone)) {
+                setError(t('This contact has an invalid phone number.'));
+                return;
+              }
+              Linking.openURL('tel:' + phone).catch(() =>
+                setError(t('Unable to open the dialler.')),
               );
             }}
           />
         </View>
       ))}
-      {!items.length && !error && (
-        <Text style={ui.body}>
-          No emergency contacts have been published yet.
-        </Text>
-      )}
-      <Button quiet title="Refresh contacts" onPress={load} />
+      <Button quiet title={t('Refresh contacts')} onPress={load} />
     </Page>
   );
 }

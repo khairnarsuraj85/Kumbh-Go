@@ -22,7 +22,9 @@ export async function setSessionTokens(
   access: string | null,
   refresh: string | null = null,
 ) {
-  generation += 1;
+  const version = ++generation;
+  const previousAccessToken = accessToken;
+  const previousRefreshToken = refreshToken;
   accessToken = access;
   refreshToken = refresh;
   storageQueue = storageQueue
@@ -39,7 +41,15 @@ export async function setSessionTokens(
           )
         : Keychain.resetGenericPassword({ service }),
     );
-  await storageQueue;
+  try {
+    await storageQueue;
+  } catch (error) {
+    if (generation === version && access !== null) {
+      accessToken = previousAccessToken;
+      refreshToken = previousRefreshToken;
+    }
+    throw error;
+  }
 }
 export async function clearSession() {
   const pending = setSessionTokens(null, null);
@@ -97,7 +107,17 @@ export async function request<T>(
         ...options.headers,
       },
     });
-    const body = (await result.json()) as ApiEnvelope<T>;
+    const responseText = await result.text();
+    let body: Partial<ApiEnvelope<T>> | undefined;
+    if (responseText.trim()) {
+      try {
+        const parsed: unknown = JSON.parse(responseText);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+          body = parsed as Partial<ApiEnvelope<T>>;
+      } catch {
+        // Keep the HTTP status for HTML, proxy, and empty error responses.
+      }
+    }
     if (
       result.status === 401 &&
       retry &&
@@ -157,16 +177,25 @@ export async function request<T>(
         !path.startsWith('/auth/login')
       )
         await clearSession();
-      const fields = Object.values(body.error?.fields ?? {})
+      const fields = Object.values(body?.error?.fields ?? {})
         .flat()
         .join(' ');
       throw new ApiError(
-        fields || body.error?.message || 'Please try again.',
+        fields ||
+          body?.error?.message ||
+          'The server could not complete the request. Please try again.',
         result.status,
-        body.error?.code,
+        body?.error?.code,
       );
     }
-    return body;
+    if (responseText.trim() && !body)
+      throw new ApiError(
+        'The server returned an unreadable response.',
+        result.status,
+      );
+    return (
+      body ?? { success: true, data: undefined as T }
+    ) as ApiEnvelope<T>;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(

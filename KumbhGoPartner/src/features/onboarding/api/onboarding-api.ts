@@ -8,5 +8,5 @@ export async function registerBusiness(input: BusinessRegistration) {
 }
 
 export async function listOwnedBusinesses() {
-  return request<Business[]>('/businesses');
+  return request<Business[]>('/businesses/mine');
 }

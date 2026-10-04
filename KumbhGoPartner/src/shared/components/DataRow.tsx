@@ -2,14 +2,16 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { spacing, typography } from '../../core/theme/theme';
 import { useAppTheme } from '../../core/theme/ThemeProvider';
+import { useLanguage } from '../../core/i18n/LanguageProvider';
 
 export function DataRow({ label, value }: { label: string; value: string }) {
   const { colors } = useAppTheme();
+  const { t } = useLanguage();
   const styles = makeStyles(colors);
   return (
     <View style={styles.row}>
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
+      <Text style={styles.label}>{t(label)}</Text>
+      <Text style={styles.value}>{t(value)}</Text>
     </View>
   );
 }

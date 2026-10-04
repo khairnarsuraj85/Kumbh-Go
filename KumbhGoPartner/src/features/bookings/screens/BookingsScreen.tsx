@@ -14,11 +14,24 @@ import {
   Page,
   useKit,
 } from '../../../shared/components/Kit';
+import { useLanguage } from '../../../core/i18n/LanguageProvider';
+
+const developmentBookings: PartnerBooking[] = [
+  {
+    id: 'DEMO-BOOKING-001',
+    status: 'pending',
+    service_type: 'HOTEL',
+    start_time: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    end_time: new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+    metadata: { message: 'Sample booking for development preview.' },
+  },
+];
 
 export function BookingsScreen() {
   const { ui } = useKit();
+  const { language, t } = useLanguage();
 
-  const { profile } = useWorkspace();
+  const { profile, developmentPreview } = useWorkspace();
   const businessId = profile?.business_id;
   const [bookings, setBookings] = useState<PartnerBooking[]>([]);
   const [message, setMessage] = useState('');
@@ -34,6 +47,15 @@ export function BookingsScreen() {
         setMessage('Register a business before managing bookings.');
         return;
       }
+      if (developmentPreview) {
+        setBookings([
+          {
+            ...developmentBookings[0],
+            service_type: profile?.partner_type ?? 'HOTEL',
+          },
+        ]);
+        return;
+      }
       const result = await listPartnerBookings(businessId);
       setBookings(result.data ?? []);
     } catch (error) {
@@ -43,7 +65,7 @@ export function BookingsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [businessId]);
+  }, [businessId, developmentPreview]);
 
   useEffect(() => {
     load();
@@ -53,6 +75,15 @@ export function BookingsScreen() {
     if (!businessId) return;
     setBusyId(id);
     setMessage('');
+    if (developmentPreview) {
+      setBookings(current =>
+        current.map(booking =>
+          booking.id === id ? { ...booking, status } : booking,
+        ),
+      );
+      setBusyId(null);
+      return;
+    }
     try {
       await updateBooking(businessId, id, status);
       await load();
@@ -67,12 +98,12 @@ export function BookingsScreen() {
 
   function decline(id: string, status: 'failed' | 'cancelled') {
     Alert.alert(
-      status === 'failed' ? 'Decline this request?' : 'Cancel this booking?',
-      'The customer will see the updated booking status.',
+      t(status === 'failed' ? 'Decline this request?' : 'Cancel this booking?'),
+      t('The customer will see the updated booking status.'),
       [
-        { text: 'Keep booking', style: 'cancel' },
+        { text: t('Keep booking'), style: 'cancel' },
         {
-          text: 'Continue',
+          text: t('Continue'),
           style: 'destructive',
           onPress: () => {
             changeStatus(id, status);
@@ -98,31 +129,36 @@ export function BookingsScreen() {
       />
       <Message text={message} />
       {!loading && !message && !bookings.length && (
-        <Text style={ui.body}>No customer bookings yet.</Text>
+        <Text style={ui.body}>{t('No customer bookings yet.')}</Text>
       )}
       {bookings.map(booking => (
         <View key={booking.id} style={ui.card}>
           <Text style={ui.heading}>
-            {booking.service_type ?? 'Service'} request
+            {t((booking.service_type ?? 'Service').toUpperCase())}{' '}
+            {t('request')}
           </Text>
-          <Text style={ui.eyebrow}>{booking.status ?? 'pending'}</Text>
+          <Text style={ui.eyebrow}>
+            {t((booking.status ?? 'pending').toUpperCase())}
+          </Text>
           {booking.metadata?.message && (
             <Text selectable style={ui.body}>
-              {booking.metadata.message}
+              {t(booking.metadata.message)}
             </Text>
           )}
           {booking.start_time && (
             <Text style={ui.body}>
-              From: {new Date(booking.start_time).toLocaleString()}
+              {t('From: ')}{' '}
+              {new Date(booking.start_time).toLocaleString(language)}
             </Text>
           )}
           {booking.end_time && (
             <Text style={ui.body}>
-              Until: {new Date(booking.end_time).toLocaleString()}
+              {t('Until: ')}{' '}
+              {new Date(booking.end_time).toLocaleString(language)}
             </Text>
           )}
           <Text selectable style={ui.body}>
-            Reference: {booking.id}
+            {t('Reference: ')}{booking.id}
           </Text>
           {booking.status === 'pending' && (
             <>

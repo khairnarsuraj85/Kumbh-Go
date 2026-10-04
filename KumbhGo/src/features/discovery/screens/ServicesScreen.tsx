@@ -9,31 +9,33 @@ import {
   Compass,
 } from 'lucide-react-native';
 import { RootNavigation } from '../../../navigation/root-types';
+import { useLanguage } from '../../../app/providers/LanguageProvider';
 import { Page, Heading, Tile } from '../../../shared/components/Kit';
 export function ServicesScreen() {
   const nav = useNavigation<RootNavigation>();
+  const { t } = useLanguage();
   return (
     <Page>
       <Heading
-        eyebrow="EVERYDAY ESSENTIALS"
-        title="A smoother journey"
-        subtitle="Find local services around Nashik and Trimbakeshwar."
+        eyebrow={t('EVERYDAY ESSENTIALS')}
+        title={t('A smoother journey')}
+        subtitle={t('Find local services around Nashik and Trimbakeshwar.')}
       />
       {[
         {
-          title: 'Food & restaurants',
+          title: t('Food & restaurants'),
           category: 'restaurants',
           icon: Utensils,
         },
-        { title: 'Hotels & stays', category: 'hotels', icon: BedDouble },
-        { title: 'Parking', category: 'parking', icon: ParkingCircle },
-        { title: 'Bus routes', category: 'bus/routes', icon: Bus },
+        { title: t('Hotels & stays'), category: 'hotels', icon: BedDouble },
+        { title: t('Parking'), category: 'parking', icon: ParkingCircle },
+        { title: t('Bus routes'), category: 'bus/routes', icon: Bus },
         {
-          title: 'Places to explore',
+          title: t('Places to explore'),
           category: 'places/nearby',
           icon: Compass,
         },
-        {title: 'Cabs, buses & local partners', category: 'partner-services', icon: Car},
+        {title: t('Cabs, buses & local partners'), category: 'partner-services', icon: Car},
       ].map(item => (
         <Tile
           key={item.title}
@@ -48,7 +50,7 @@ export function ServicesScreen() {
         />
       ))}
       <Tile
-        title="Auto rickshaw"
+        title={t('Auto rickshaw')}
         icon={Car}
         onPress={() => nav.navigate('Ride')}
       />

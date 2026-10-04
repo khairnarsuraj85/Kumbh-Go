@@ -14,6 +14,8 @@ import {
   restoreSession,
 } from '../../core/api/api-client';
 import { PartnerUser as User } from '../../core/types/api';
+import { PUBLIC_CONFIG } from '../../core/config/public-config';
+import { isDevelopmentPartnerUser } from '../../core/config/development-preview';
 type ContextValue = {
   user: User | null;
   ready: boolean;
@@ -46,6 +48,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return onSessionExpired(() => setUser(null));
   }, [restore]);
   const signOut = async () => {
+    if (
+      __DEV__ &&
+      PUBLIC_CONFIG.environment === 'development' &&
+      isDevelopmentPartnerUser(user?.id)
+    ) {
+      await clearSession();
+      setUser(null);
+      setError('');
+      return;
+    }
     try {
       await request('/auth/logout', { method: 'POST' });
     } finally {

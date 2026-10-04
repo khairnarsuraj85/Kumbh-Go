@@ -12,6 +12,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Home, Map, Compass, Grid2X2, LifeBuoy } from 'lucide-react-native';
 import { SessionProvider, useSession } from '../app/providers/SessionProvider';
+import { useLanguage } from '../app/providers/LanguageProvider';
 import { WelcomeAuthScreen } from '../features/auth/screens/WelcomeAuthScreen';
 import { HomeScreen } from '../features/home/HomeScreen';
 import { ExploreScreen } from '../features/search/screens/ExploreScreen';
@@ -55,6 +56,7 @@ function MainTabs() {
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const { palette } = useKit();
+  const { t } = useLanguage();
 
   return (
     <Tabs.Navigator
@@ -62,6 +64,7 @@ function MainTabs() {
         headerShown: false,
         tabBarActiveTintColor: palette.orange,
         tabBarInactiveTintColor: palette.muted,
+        tabBarLabel: t(route.name),
         tabBarStyle: {
           backgroundColor: palette.surface,
           height: Math.max(60, 40 + 16 * fontScale) + insets.bottom,
@@ -84,6 +87,7 @@ function MainTabs() {
 }
 function Root() {
   const { palette } = useKit();
+  const { t } = useLanguage();
 
   const { user, ready, error, retry } = useSession();
   if (!ready)
@@ -95,9 +99,9 @@ function Root() {
   if (error)
     return (
       <Page>
-        <Heading title="Let’s reconnect" />
+        <Heading title={t('Let’s reconnect')} />
         <Message text={error} />
-        <Button title="Retry" onPress={retry} />
+        <Button title={t('Retry')} onPress={retry} />
       </Page>
     );
   if (!user) return <WelcomeAuthScreen />;
@@ -121,6 +125,7 @@ function Root() {
 }
 export function AppShell() {
   const { navigationTheme, scheme, ready, palette } = useKit();
+  const { ready: languageReady } = useLanguage();
   return (
     <SessionProvider>
       <NavigationContainer theme={navigationTheme}>
@@ -130,7 +135,7 @@ export function AppShell() {
         <NavigationBar
           barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'}
         />
-        {ready ? (
+        {ready && languageReady ? (
           <Root />
         ) : (
           <Page>

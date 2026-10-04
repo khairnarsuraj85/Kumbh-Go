@@ -1,5 +1,9 @@
 const fs = require('fs');
-const url = process.env.KUMBHGO_API_URL || 'http://localhost:5000';
+const environment = (process.env.APP_ENV || 'development').toLowerCase();
+const configuredUrl = process.env.KUMBHGO_API_URL;
+if (environment === 'production' && !configuredUrl)
+  throw new Error('Set KUMBHGO_API_URL to the production HTTPS API before configuring a release.');
+const url = configuredUrl || 'http://localhost:5000';
 const parsed = new URL(url);
 if (
   !['http:', 'https:'].includes(parsed.protocol) ||
@@ -11,15 +15,22 @@ if (
   throw new Error(
     'Use a public HTTP(S) API origin without credentials or query.',
   );
-if (process.env.APP_ENV === 'production' && parsed.protocol !== 'https:')
-  throw new Error('Production requires HTTPS.');
+if (environment === 'production') {
+  if (parsed.protocol !== 'https:')
+    throw new Error('Production requires an HTTPS API URL.');
+  if (
+    ['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'].includes(parsed.hostname) ||
+    parsed.hostname.endsWith('.localhost')
+  )
+    throw new Error('Production API URL cannot point to localhost.');
+}
 const config = {
   mapTileUrl:
     process.env.KUMBHGO_MAP_TILE_URL ||
     'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   apiUrl: url.replace(/\/$/, ''),
   sentryDsn: process.env.SENTRY_DSN || '',
-  environment: process.env.APP_ENV || 'development',
+  environment,
   release: process.env.APP_RELEASE || '1.0.0',
 };
 fs.writeFileSync(

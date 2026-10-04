@@ -8,11 +8,10 @@ import React, {
 } from 'react';
 import {
   ApiError,
-  clearSession,
   onSessionExpired,
-  request,
   restoreSession,
 } from '../../core/api/api-client';
+import { currentUser, logout } from '../../features/auth/api/auth-api';
 import { User } from '../../core/types/api';
 type ContextValue = {
   user: User | null;
@@ -31,8 +30,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setError('');
     setReady(false);
     try {
-      if (await restoreSession())
-        setUser((await request<User>('/auth/me')).data);
+      if (await restoreSession()) setUser((await currentUser()).data);
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) setError(
         e instanceof Error ? e.message : 'Could not restore your session.',
@@ -47,9 +45,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [restore]);
   const signOut = async () => {
     try {
-      await request('/auth/logout', { method: 'POST' });
+      await logout();
     } finally {
-      await clearSession();
       setUser(null);
       setError('');
     }

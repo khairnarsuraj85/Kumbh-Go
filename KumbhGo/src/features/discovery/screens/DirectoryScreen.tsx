@@ -4,8 +4,16 @@ import { Linking, Text, View } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { MapPin } from 'lucide-react-native';
 import { RootNavigation, RootParams } from '../../../navigation/root-types';
-import { request } from '../../../core/api/api-client';
 import { DiscoveryItem } from '../../../core/types/api';
+import {
+  createPartnerServiceRequest,
+  getDirectoryItem,
+  listDirectory,
+  listDirectoryExtras,
+} from '../api/discovery-api';
+import { createBooking } from '../../bookings/api/bookings-api';
+import { savePlace } from '../../saved-places/api/saved-places-api';
+import { useLanguage } from '../../../app/providers/LanguageProvider';
 import {
   Page,
   Heading,
@@ -16,6 +24,7 @@ import {
   useKit,
 } from '../../../shared/components/Kit';
 export function DirectoryScreen() {
+  const { t } = useLanguage();
   const nav = useNavigation<RootNavigation>();
   const { params } = useRoute<RouteProp<RootParams, 'Directory'>>();
   const [items, setItems] = useState<DiscoveryItem[]>([]);
@@ -28,21 +37,14 @@ export function DirectoryScreen() {
     setBusy(true);
     setMessage('');
     try {
-      const r = await request<DiscoveryItem[]>(
-        '/' +
-          params.category +
-          '?page=' +
-          next +
-          '&q=' +
-          encodeURIComponent(search),
-      );
+      const r = await listDirectory(params.category, next, search);
       setItems(current => (next === 1 ? r.data : [...current, ...r.data]));
       setPage(next);
       setMore(next < (r.pagination?.total_pages || 1));
       if (!r.data.length && next === 1)
-        setMessage('No places found. Try a different search.');
+        setMessage(t('No places found. Try a different search.'));
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not load places.');
+      setMessage(e instanceof Error ? e.message : t('Could not load places.'));
     } finally {
       setBusy(false);
     }
@@ -52,20 +54,20 @@ export function DirectoryScreen() {
   }, [params.category]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Page back={() => nav.goBack()}>
-      <Heading eyebrow="EXPLORE AT YOUR PACE" title={params.title} />
+      <Heading eyebrow={t('EXPLORE AT YOUR PACE')} title={t(params.title)} />
       <Field
-        label="Search this category"
+        label={t('Search this category')}
         value={search}
         onChangeText={setSearch}
         onSubmitEditing={() => load()}
       />
-      <Button title="Search" busy={busy} onPress={() => load()} />
+      <Button title={t('Search')} busy={busy} onPress={() => load()} />
       <Message text={message} />
       {items.map(item => (
         <Tile
           key={item.id}
           icon={MapPin}
-          title={item.name || item.route_name || item.title || 'Local service'}
+          title={item.name || item.route_name || item.title || t('Local service')}
           description={item.address || item.description}
           onPress={() =>
             nav.navigate('Detail', {
@@ -81,7 +83,7 @@ export function DirectoryScreen() {
       {more && (
         <Button
           quiet
-          title="Load more"
+          title={t('Load more')}
           busy={busy}
           onPress={() => load(page + 1)}
         />
@@ -91,6 +93,7 @@ export function DirectoryScreen() {
 }
 export function DetailScreen() {
   const { ui } = useKit();
+  const { t } = useLanguage();
 
   const nav = useNavigation<RootNavigation>();
   const { params } = useRoute<RouteProp<RootParams, 'Detail'>>();
@@ -105,25 +108,20 @@ export function DetailScreen() {
   const load = async () => {
     setBusy(true);
     try {
-      setItem(
-        (await request<DiscoveryItem>('/' + params.category + '/' + params.id))
-          .data,
-      );
+      setItem((await getDirectoryItem(params.category, params.id)).data);
       if (['hotels', 'restaurants'].includes(params.category))
         setExtra(
           (
-            await request<DiscoveryItem[]>(
-              '/' +
-                params.category +
-                '/' +
-                params.id +
-                (params.category === 'hotels' ? '/rooms' : '/menu'),
+            await listDirectoryExtras(
+              params.category,
+              params.id,
+              params.category === 'hotels' ? 'rooms' : 'menu',
             )
           ).data,
         );
       setMessage('');
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not load this place.');
+      setMessage(e instanceof Error ? e.message : t('Could not load this place.'));
     } finally {
       setBusy(false);
     }
@@ -142,32 +140,30 @@ export function DetailScreen() {
           parking: 'parking',
         } as Record<string, string>
       )[params.category];
+      if (!type) throw new Error(t('This place cannot be saved or booked.'));
       if (kind === 'save') {
-        await request('/users/me/saved-places', {
-          method: 'POST',
-          body: JSON.stringify({ place_id: params.id, place_type: type }),
-        });
-        setMessage('Place saved.');
+        await savePlace(
+          params.id,
+          type as 'hotel' | 'restaurant' | 'parking' | 'place',
+        );
+        setMessage(t('Place saved.'));
       } else {
         if (!start || !end)
-          throw new Error('Enter start and end times, including timezone.');
-        await request('/bookings', {
-          method: 'POST',
-          body: JSON.stringify({
-            service_type: type,
-            service_id: type === 'hotel' ? room : params.id,
-            start_time: start,
-            end_time: end,
-            metadata:
-              type === 'hotel'
-                ? { room_id: room, quantity: 1 }
-                : { vehicle_type: 'car' },
-          }),
+          throw new Error(t('Enter start and end times, including timezone.'));
+        await createBooking({
+          service_type: type,
+          service_id: type === 'hotel' ? room : params.id,
+          start_time: start,
+          end_time: end,
+          metadata:
+            type === 'hotel'
+              ? { room_id: room, quantity: 1 }
+              : { vehicle_type: 'car' },
         });
-        setMessage('Booking requested. View its status in My bookings.');
+        setMessage(t('Booking requested. View its status in My bookings.'));
       }
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Please try again.');
+      setMessage(e instanceof Error ? e.message : t('Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -175,7 +171,7 @@ export function DetailScreen() {
   return (
     <Page back={() => nav.goBack()}>
       <Heading
-        title={item?.name || item?.route_name || item?.title || 'Place details'}
+        title={item?.name || item?.route_name || item?.title || t('Place details')}
         subtitle={item?.address}
       />
       <Message text={message} />
@@ -185,39 +181,35 @@ export function DetailScreen() {
           {params.category === 'partner-services' &&
             ['CAB', 'OTHER'].includes(String(item.partner_type)) && (
               <View style={ui.card}>
-                <Text style={ui.heading}>Contact this partner</Text>
+                <Text style={ui.heading}>{t('Contact this partner')}</Text>
                 <Text style={ui.body}>
-                  Describe your request. The partner will confirm price and
-                  availability separately.
+                  {t('Describe your request. The partner will confirm price and availability separately.')}
                 </Text>
                 <Field
-                  label="Your request"
+                  label={t('Your request')}
                   value={serviceMessage}
                   onChangeText={setServiceMessage}
                 />
                 <Button
                   title={
-                    item.available ? 'Send request' : 'Currently unavailable'
+                    item.available ? t('Send request') : t('Currently unavailable')
                   }
                   busy={busy}
                   disabled={!item.available || !serviceMessage.trim()}
                   onPress={async () => {
                     setBusy(true);
                     try {
-                      await request(
-                        '/partner-services/' + item.id + '/requests',
-                        {
-                          method: 'POST',
-                          body: JSON.stringify({ message: serviceMessage }),
-                        },
+                      await createPartnerServiceRequest(
+                        item.id,
+                        serviceMessage,
                       );
                       setServiceMessage('');
-                      setMessage('Request sent. Follow it in My bookings.');
+                      setMessage(t('Request sent. Follow it in My bookings.'));
                     } catch (e) {
                       setMessage(
                         e instanceof Error
                           ? e.message
-                          : 'Could not send request.',
+                          : t('Could not send request.'),
                       );
                     } finally {
                       setBusy(false);
@@ -229,10 +221,10 @@ export function DetailScreen() {
           {typeof item.phone === 'string' && (
             <Button
               quiet
-              title={'Call ' + item.phone}
+              title={t('Call {phone}', { phone: item.phone })}
               onPress={() => {
                 Linking.openURL('tel:' + item.phone).catch(() =>
-                  setMessage('Could not open the dialler.'),
+                  setMessage(t('Could not open the dialler.')),
                 );
               }}
             />
@@ -241,14 +233,14 @@ export function DetailScreen() {
             typeof item.longitude === 'number' && (
               <Button
                 quiet
-                title="Open map & directions"
+                title={t('Open map & directions')}
                 onPress={() => {
                   Linking.openURL(
                     'https://www.google.com/maps/search/?api=1&query=' +
                       item.latitude +
                       ',' +
                       item.longitude,
-                  ).catch(() => setMessage('Could not open maps.'));
+                  ).catch(() => setMessage(t('Could not open maps.')));
                 }}
               />
             )}
@@ -257,7 +249,7 @@ export function DetailScreen() {
           ) && (
             <Button
               quiet
-              title="Save this place"
+              title={t('Save this place')}
               busy={busy}
               onPress={() => action('save')}
             />
@@ -273,7 +265,7 @@ export function DetailScreen() {
                 <Button
                   quiet
                   title={
-                    room === entry.id ? 'Room selected' : 'Choose this room'
+                    room === entry.id ? t('Room selected') : t('Choose this room')
                   }
                   onPress={() => setRoom(entry.id)}
                 />
@@ -282,23 +274,22 @@ export function DetailScreen() {
           ))}
           {['hotels', 'parking'].includes(params.category) && (
             <View style={ui.card}>
-              <Text style={ui.heading}>Request a booking</Text>
+              <Text style={ui.heading}>{t('Request a booking')}</Text>
               <Text style={ui.body}>
-                Confirmed only after availability is checked. Choose the start
-                and end of your visit.
+                {t('Confirmed only after availability is checked. Choose the start and end of your visit.')}
               </Text>
               <DateField
-                label="Start date & time"
+                label={t('Start date & time')}
                 value={start}
                 onChange={setStart}
               />
               <DateField
-                label="End date & time"
+                label={t('End date & time')}
                 value={end}
                 onChange={setEnd}
               />
               <Button
-                title="Request booking"
+                title={t('Request booking')}
                 busy={busy}
                 disabled={params.category === 'hotels' && !room}
                 onPress={() => action('book')}
@@ -307,7 +298,7 @@ export function DetailScreen() {
           )}
         </>
       ) : (
-        <Button title="Retry" busy={busy} onPress={load} />
+        <Button title={t('Retry')} busy={busy} onPress={load} />
       )}
     </Page>
   );

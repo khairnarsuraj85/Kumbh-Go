@@ -1,7 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { request } from '../../core/api/api-client';
+import {
+  getJourneyOptions,
+  JourneyPlan,
+  listJourneyPlans,
+  saveJourneyPlan,
+} from './api/journey-api';
 import {
   Page,
   Heading,
@@ -10,8 +15,9 @@ import {
   Message,
   useKit,
 } from '../../shared/components/Kit';
-type Preferences = Record<string, string | string[]>;
-type Plan = { id: string; preferences: Preferences };
+import { useLanguage } from '../../app/providers/LanguageProvider';
+type Preferences = JourneyPlan['preferences'];
+type Plan = JourneyPlan;
 const steps = ['arrival', 'transport', 'stay', 'food', 'places'];
 const titles = [
   'Where will you arrive?',
@@ -22,6 +28,7 @@ const titles = [
 ];
 export function JourneyScreen() {
   const { ui } = useKit();
+  const { t } = useLanguage();
 
   const nav = useNavigation();
   const [options, setOptions] = useState<Record<string, string[]>>({});
@@ -31,38 +38,35 @@ export function JourneyScreen() {
   const [step, setStep] = useState(-1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const load = async () => {
+  const load = useCallback(async () => {
     setBusy(true);
     try {
       const [choices, drafts] = await Promise.all([
-        request<Record<string, string[]>>('/journeys/options'),
-        request<Plan[]>('/journeys'),
+        getJourneyOptions(),
+        listJourneyPlans(),
       ]);
       setOptions(choices.data);
       setPlans(drafts.data);
       setMessage('');
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not load plans.');
+      setMessage(e instanceof Error ? e.message : t('Could not load plans.'));
     } finally {
       setBusy(false);
     }
-  };
+  }, [t]);
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
   const save = async () => {
     setBusy(true);
     try {
-      const result = await request<Plan>(id ? '/journeys/' + id : '/journeys', {
-        method: id ? 'PUT' : 'POST',
-        body: JSON.stringify({ preferences: prefs }),
-      });
+      const result = await saveJourneyPlan(prefs, id);
       setId(result.data.id);
       setMessage(
-        'Your journey preferences are saved. No bookings have been made.',
+        t('Your journey preferences are saved. No bookings have been made.'),
       );
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not save your plan.');
+      setMessage(e instanceof Error ? e.message : t('Could not save your plan.'));
     } finally {
       setBusy(false);
     }
@@ -71,27 +75,27 @@ export function JourneyScreen() {
   return (
     <Page back={() => (step < 0 ? nav.goBack() : setStep(step - 1))}>
       <Heading
-        eyebrow="YOUR PILGRIMAGE, YOUR PACE"
+        eyebrow={t('YOUR PILGRIMAGE, YOUR PACE')}
         title={
           step < 0
-            ? 'Plan your journey'
+            ? t('Plan your journey')
             : step < 5
-              ? titles[step]
-              : 'Your journey at a glance'
+              ? t(titles[step])
+              : t('Your journey at a glance')
         }
         subtitle={
           step < 0
-            ? 'Bring your preferences together. You choose and book individual services when you are ready.'
+            ? t('Bring your preferences together. You choose and book individual services when you are ready.')
             : step < 5
-              ? `Step ${step + 1} of 5 · preferences only`
-              : 'A starting point for your pilgrimage. Availability and prices are confirmed separately.'
+              ? t('Step {step} of 5 · preferences only', { step: step + 1 })
+              : t('A starting point for your pilgrimage. Availability and prices are confirmed separately.')
         }
       />
       <Message text={message} />
       {step < 0 ? (
         <>
           <Button
-            title="Start a new plan"
+            title={t('Start a new plan')}
             disabled={!Object.keys(options).length}
             onPress={() => {
               setPrefs({});
@@ -105,7 +109,13 @@ export function JourneyScreen() {
               key={plan.id}
               quiet
               title={
-                'Continue · ' + (plan.preferences.arrival || 'Journey draft')
+                t('Continue · {plan}', {
+                  plan: t(
+                    Array.isArray(plan.preferences.arrival)
+                      ? plan.preferences.arrival.join(', ')
+                      : plan.preferences.arrival || 'Journey draft',
+                  ),
+                })
               }
               onPress={() => {
                 setPrefs(plan.preferences);
@@ -115,14 +125,14 @@ export function JourneyScreen() {
               }}
             />
           ))}
-          <Button quiet title="Refresh plans" busy={busy} onPress={load} />
+          <Button quiet title={t('Refresh plans')} busy={busy} onPress={load} />
         </>
       ) : step < 5 ? (
         <>
           {(options[key] || []).map(value => (
             <Choice
               key={value}
-              label={value}
+              label={t(value)}
               selected={
                 key === 'places'
                   ? ((prefs[key] as string[]) || []).includes(value)
@@ -143,7 +153,7 @@ export function JourneyScreen() {
             />
           ))}
           <Button
-            title="Continue"
+            title={t('Continue')}
             disabled={
               !prefs[key] || (Array.isArray(prefs[key]) && !prefs[key].length)
             }
@@ -155,19 +165,19 @@ export function JourneyScreen() {
           <View style={ui.card}>
             {steps.map(field => (
               <View key={field}>
-                <Text style={ui.eyebrow}>{field.toUpperCase()}</Text>
+                <Text style={ui.eyebrow}>{t(field.toUpperCase())}</Text>
                 <Text style={ui.body}>
                   {Array.isArray(prefs[field])
                     ? (prefs[field] as string[]).join(', ')
-                    : prefs[field] || 'Not chosen'}
+                    : t(String(prefs[field] || 'Not chosen'))}
                 </Text>
               </View>
             ))}
           </View>
-          <Button title="Save journey preferences" busy={busy} onPress={save} />
+          <Button title={t('Save journey preferences')} busy={busy} onPress={save} />
           <Button
             quiet
-            title="Continue planning"
+            title={t('Continue planning')}
             onPress={() => {
               setStep(0);
               setMessage('');

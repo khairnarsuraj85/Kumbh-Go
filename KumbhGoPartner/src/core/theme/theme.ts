@@ -6,7 +6,7 @@ export const fonts = {
   bold: 'PlusJakartaSans-Bold',
 };
 export const lightPalette = {
-  bg: '#FFF9F0',
+  bg: '#FFFFFF',
   surface: '#FFFFFF',
   ink: '#321A12',
   muted: '#74584B',
@@ -24,8 +24,8 @@ export const lightPalette = {
 };
 export type Palette = typeof lightPalette;
 export const darkPalette: Palette = {
-  bg: '#17120F',
-  surface: '#261D18',
+  bg: '#000000',
+  surface: '#000000',
   ink: '#FFF4E5',
   muted: '#D3BBAA',
   orange: '#FFA56F',
@@ -155,5 +155,52 @@ export function createUI(p: Palette) {
     brandHero: { alignItems: 'center', paddingVertical: 16 },
     brandHeading: { flexGrow: 1, flexBasis: 180 },
     serviceTile: { flexGrow: 1, flexBasis: 140, minHeight: 116 },
+    welcomeContent: {
+      flex: 1,
+      width: '100%',
+      maxWidth: 480,
+      alignSelf: 'center',
+      justifyContent: 'center',
+      gap: 24,
+      paddingVertical: 24,
+    },
+    welcomeBrand: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    welcomeBrandText: { gap: 4 },
+    welcomeHero: {
+      minHeight: 330,
+      justifyContent: 'space-between',
+      backgroundColor: p.hero,
+      borderRadius: 28,
+      padding: 26,
+      gap: 20,
+      overflow: 'hidden',
+    },
+    welcomeHeroTitle: {
+      fontFamily: fonts.bold,
+      color: p.onHero,
+      fontSize: 36,
+      lineHeight: 44,
+      flexShrink: 1,
+    },
+    welcomeHeroCopy: { color: p.onHero, opacity: 0.9 },
+    welcomeFooter: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    caption: {
+      fontFamily: fonts.regular,
+      color: p.muted,
+      fontSize: 13,
+      lineHeight: 20,
+      flexShrink: 1,
+    },
+    backButton: {
+      alignSelf: 'flex-start',
+      minHeight: 48,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      borderRadius: 14,
+    },
+    choiceFull: { width: '100%' },
+    choiceRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   });
 }

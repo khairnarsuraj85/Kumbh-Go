@@ -8,6 +8,13 @@ import React, {
 } from 'react';
 import { AppState } from 'react-native';
 import { request } from '../../core/api/api-client';
+import { PUBLIC_CONFIG } from '../../core/config/public-config';
+import {
+  createDevelopmentPartnerCatalog,
+  createDevelopmentPartnerProfile,
+  getDevelopmentPartnerType,
+  isDevelopmentPartnerUser,
+} from '../../core/config/development-preview';
 import { Catalog, Partner } from '../../features/onboarding/types/partner';
 import { useSession } from './SessionProvider';
 type Workspace = {
@@ -17,6 +24,7 @@ type Workspace = {
   error: string;
   refresh: () => Promise<void>;
   update: (partner: Partner) => void;
+  developmentPreview: boolean;
 };
 const Context = createContext<Workspace | null>(null);
 export function PartnerWorkspaceProvider({
@@ -29,9 +37,26 @@ export function PartnerWorkspaceProvider({
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const developmentPreview =
+    __DEV__ &&
+    PUBLIC_CONFIG.environment === 'development' &&
+    isDevelopmentPartnerUser(user?.id);
   const refresh = useCallback(async () => {
     if (!user) {
       setProfile(null);
+      setCatalog(null);
+      setLoading(false);
+      return;
+    }
+    if (
+      __DEV__ &&
+      PUBLIC_CONFIG.environment === 'development' &&
+      isDevelopmentPartnerUser(user.id)
+    ) {
+      const partnerType = getDevelopmentPartnerType(user.id);
+      setProfile(createDevelopmentPartnerProfile(partnerType));
+      setCatalog(createDevelopmentPartnerCatalog(partnerType));
+      setError('');
       setLoading(false);
       return;
     }
@@ -54,6 +79,7 @@ export function PartnerWorkspaceProvider({
   useEffect(() => {
     setLoading(true);
     refresh();
+    if (developmentPreview) return;
     const listener = AppState.addEventListener('change', state => {
       if (state === 'active') refresh();
     });
@@ -64,10 +90,18 @@ export function PartnerWorkspaceProvider({
       listener.remove();
       clearInterval(timer);
     };
-  }, [refresh]);
+  }, [developmentPreview, refresh]);
   return (
     <Context.Provider
-      value={{ profile, catalog, loading, error, refresh, update: setProfile }}
+      value={{
+        profile,
+        catalog,
+        loading,
+        error,
+        refresh,
+        update: setProfile,
+        developmentPreview,
+      }}
     >
       {children}
     </Context.Provider>

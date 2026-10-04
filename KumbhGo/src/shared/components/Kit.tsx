@@ -1,6 +1,7 @@
 import React, { ReactNode, useContext } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -11,8 +12,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
-import { ArrowLeft, ArrowUpRight, LucideIcon } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  LucideIcon,
+} from 'lucide-react-native';
 import { useAppTheme } from '../../core/theme/ThemeProvider';
+import { useLanguage } from '../../app/providers/LanguageProvider';
 export const useKit = useAppTheme;
 export function pageInsets(
   insets: { top: number; bottom: number; left: number; right: number },
@@ -35,6 +42,7 @@ export function Page({
   withoutTabs?: boolean;
 }) {
   const { ui, palette } = useKit();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useContext(BottomTabBarHeightContext);
   const { bottom, ...padding } = pageInsets(
@@ -45,7 +53,7 @@ export function Page({
     <View testID="safe-page" style={[ui.page, padding]}>
       <KeyboardAvoidingView
         style={ui.grow}
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           testID="page-scroll"
@@ -58,11 +66,12 @@ export function Page({
           {back && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back"
+              accessibilityLabel={t('Back')}
               onPress={back}
-              style={ui.iconButton}
+              style={ui.backButton}
             >
-              <ArrowLeft color={palette.ink} />
+              <ArrowLeft color={palette.ink} size={20} />
+              <Text style={ui.body}>{t('Back')}</Text>
             </Pressable>
           )}
           {children}
@@ -157,21 +166,30 @@ export function Choice({
   label,
   selected,
   onPress,
+  fullWidth = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
+  fullWidth?: boolean;
 }) {
-  const { ui } = useKit();
+  const { ui, palette } = useKit();
   return (
     <Pressable
       accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
-      style={[ui.chip, selected && ui.selected]}
+      style={[ui.chip, fullWidth && ui.choiceFull, selected && ui.selected]}
     >
-      <Text style={[ui.body, selected && ui.selectedText]}>{label}</Text>
+      <View style={ui.choiceRow}>
+        <Text style={[ui.body, ui.grow, selected && ui.selectedText]}>
+          {label}
+        </Text>
+        {selected && (
+          <CheckCircle2 color={palette.orange} size={18} />
+        )}
+      </View>
     </Pressable>
   );
 }

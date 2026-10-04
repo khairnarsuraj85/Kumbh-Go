@@ -13,38 +13,44 @@ import {
   Tile,
   useKit,
 } from '../../shared/components/Kit';
+import { useLanguage } from '../../core/i18n/LanguageProvider';
 export function DashboardScreen() {
   const { palette, ui } = useKit();
 
   const nav = useNavigation<BottomTabNavigationProp<PartnerTabParamList>>();
-  const { profile, catalog, refresh } = useWorkspace();
+  const { language, t } = useLanguage();
+  const { profile, catalog, refresh, developmentPreview } = useWorkspace();
   if (!profile) return null;
   const role = catalog?.roles.find(item => item.type === profile.partner_type);
   const subscription = profile.access.subscription;
   return (
     <Page>
       <BrandLogo />
+      {developmentPreview && (
+        <Text style={ui.eyebrow}>{t('DEVELOPMENT PREVIEW')}</Text>
+      )}
       <Text style={ui.eyebrow}>
-        KUMBHGO PARTNER · {role?.label.toUpperCase()}
+        {t('KUMBHGO PARTNER')} · {t(role?.label ?? '')}
       </Text>
       <Heading
-        title={'Welcome, ' + profile.common.full_name}
+        title={t('Welcome, ') + profile.common.full_name}
         subtitle={String(profile.common.business_name)}
       />
       <View style={[ui.card, { backgroundColor: palette.light }]}>
         <View style={ui.row}>
           <ShieldCheck color={palette.green} />
-          <Text style={ui.heading}>Verified partner</Text>
+          <Text style={ui.heading}>{t('Verified partner')}</Text>
         </View>
         <Text style={ui.body}>
-          {subscription.status} · until{' '}
+          {t(subscription.status.replace(/_/g, ' '))} · {t('until')}{' '}
           {subscription.valid_until
-            ? new Date(subscription.valid_until).toLocaleDateString()
+            ? new Date(subscription.valid_until).toLocaleDateString(language)
             : '—'}
         </Text>
         <Text style={ui.body}>
-          ₹{subscription.plan.monthly_price_minor / 100}/month after your{' '}
-          {subscription.plan.trial_days}-day trial.
+          ₹{subscription.plan.monthly_price_minor / 100}
+          {t('/month after your ')}
+          {subscription.plan.trial_days} {t('day trial.')}
         </Text>
       </View>
       {role?.features.map(feature => (

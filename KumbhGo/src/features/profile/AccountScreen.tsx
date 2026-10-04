@@ -2,8 +2,15 @@ import { AppearanceSettings } from '../../shared/components/AppearanceSettings';
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
-import { request } from '../../core/api/api-client';
 import { useSession } from '../../app/providers/SessionProvider';
+import { useLanguage } from '../../app/providers/LanguageProvider';
+import { updateProfile } from './api/profile-api';
+import {
+  listSavedPlaces,
+  removeSavedPlace,
+} from '../saved-places/api/saved-places-api';
+import { cancelBooking, listBookings } from '../bookings/api/bookings-api';
+import { listNotifications } from '../notifications/api/notifications-api';
 import { RootNavigation, RootParams } from '../../navigation/root-types';
 import {
   Page,
@@ -20,22 +27,23 @@ export function AccountScreen() {
   const nav = useNavigation<RootNavigation>();
   const { params } = useRoute<RouteProp<RootParams, 'Account'>>();
   const { user, signIn, signOut } = useSession();
+  const { language, setLanguage, t } = useLanguage();
   const section = params?.section || 'profile';
   const [name, setName] = useState(user?.name || '');
-  const [language, setLanguage] = useState(user?.language || 'en-IN');
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const paths = {
-    saved: '/users/me/saved-places',
-    bookings: '/bookings',
-    notifications: '/notifications',
-  };
   const load = async () => {
     if (section === 'profile') return;
     setBusy(true);
     try {
-      setItems((await request<Record<string, unknown>[]>(paths[section])).data);
+      const result =
+        section === 'saved'
+          ? await listSavedPlaces()
+          : section === 'bookings'
+            ? await listBookings()
+            : await listNotifications();
+      setItems(result.data);
       setMessage('');
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Could not load your items.');
@@ -46,13 +54,10 @@ export function AccountScreen() {
   useEffect(() => {
     load();
   }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
-  const act = async (path: string, method: string, body?: unknown) => {
+  const act = async (action: () => Promise<unknown>) => {
     setBusy(true);
     try {
-      await request(path, {
-        method,
-        body: body ? JSON.stringify(body) : undefined,
-      });
+      await action();
       await load();
       setMessage('Updated.');
     } catch (e) {
@@ -66,23 +71,23 @@ export function AccountScreen() {
       <Heading
         title={
           section === 'profile'
-            ? 'Your account'
+            ? t('Your account')
             : section === 'saved'
-              ? 'Saved places'
+              ? t('Saved places')
               : section === 'bookings'
-                ? 'My bookings'
-                : 'Updates for you'
+                ? t('My bookings')
+                : t('Updates for you')
         }
       />
       <Message text={message} />
       {section === 'profile' ? (
         <>
           <AppearanceSettings />
-          <Field label="Name" value={name} onChangeText={setName} />
+          <Field label={t('Name')} value={name} onChangeText={setName} />
           {(['en-IN', 'hi-IN', 'mr-IN'] as const).map((value, index) => (
             <Choice
               key={value}
-              label={['English', 'हिन्दी', 'मराठी'][index]}
+              label={t(['English', 'हिन्दी', 'मराठी'][index])}
               selected={language === value}
               onPress={() => setLanguage(value)}
             />
@@ -93,15 +98,13 @@ export function AccountScreen() {
             onPress={async () => {
               setBusy(true);
               try {
-                const r = await request<NonNullable<typeof user>>('/users/me', {
-                  method: 'PATCH',
-                  body: JSON.stringify({ name, language }),
-                });
+                const r = await updateProfile({ name, language });
                 signIn(r.data);
-                setMessage('Profile saved.');
+                setLanguage(language);
+                setMessage(t('Profile saved.'));
               } catch (e) {
                 setMessage(
-                  e instanceof Error ? e.message : 'Could not save profile.',
+                  e instanceof Error ? e.message : t('Could not save profile.'),
                 );
               } finally {
                 setBusy(false);
@@ -112,13 +115,13 @@ export function AccountScreen() {
             <Button
               key={value}
               quiet
-              title={'My ' + value}
+              title={t('My ' + value)}
               onPress={() => nav.push('Account', { section: value })}
             />
           ))}
           <Button
             quiet
-            title="Sign out"
+              title={t('Sign out')}
             onPress={() => {
               signOut().catch(e => setMessage(e.message));
             }}
@@ -127,7 +130,7 @@ export function AccountScreen() {
       ) : (
         <>
           {!items.length && !busy && (
-            <Text style={ui.body}>Nothing here yet.</Text>
+            <Text style={ui.body}>{t('Nothing here yet.')}</Text>
           )}
           {items.map(item => (
             <View key={String(item.id)} style={ui.card}>
@@ -148,7 +151,7 @@ export function AccountScreen() {
                 <>
                   <Button
                     quiet
-                    title="View place"
+                    title={t('View place')}
                     onPress={() =>
                       nav.navigate('Detail', {
                         category: (
@@ -165,9 +168,9 @@ export function AccountScreen() {
                   />
                   <Button
                     quiet
-                    title="Remove"
+                    title={t('Remove')}
                     onPress={() =>
-                      act('/users/me/saved-places/' + item.place_id, 'DELETE')
+                      act(() => removeSavedPlace(String(item.place_id)))
                     }
                   />
                 </>
@@ -175,11 +178,9 @@ export function AccountScreen() {
                 ['pending', 'confirmed'].includes(String(item.status)) ? (
                 <Button
                   quiet
-                  title="Cancel booking"
+                  title={t('Cancel booking')}
                   busy={busy}
-                  onPress={() =>
-                    act('/bookings/' + item.id + '/cancel', 'POST')
-                  }
+                  onPress={() => act(() => cancelBooking(String(item.id)))}
                 />
               ) : null}
             </View>

@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { getCurrentLocation } from '../../services/location/location-service';
 import { Text } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { request } from '../../core/api/api-client';
+import {
+  estimateFare,
+  getRideRequest,
+  requestRide,
+} from './api/rickshaw-api';
+import { useLanguage } from '../../app/providers/LanguageProvider';
 import {
   Page,
   Heading,
@@ -13,6 +18,7 @@ import {
 } from '../../shared/components/Kit';
 export function RideScreen() {
   const { ui } = useKit();
+  const { t } = useLanguage();
 
   const nav = useNavigation();
   const [values, setValues] = useState<Record<string, string>>({});
@@ -23,8 +29,8 @@ export function RideScreen() {
     setBusy(true);
     try {
       if (kind === 'status') {
-        const r = await request<{ status: string }>('/rickshaw/requests/' + id);
-        setMessage('Ride status: ' + r.data.status);
+        const r = await getRideRequest(id);
+        setMessage(t('Ride status: {status}', { status: t(r.data.status) }));
         return;
       }
       const point = (prefix: string) => {
@@ -38,7 +44,7 @@ export function RideScreen() {
           Math.abs(lat) > 90 ||
           Math.abs(lon) > 180
         )
-          throw new Error('Enter valid pickup and destination coordinates.');
+          throw new Error(t('Enter valid pickup and destination coordinates.'));
         return { latitude: lat, longitude: lon };
       };
       const body = {
@@ -46,27 +52,20 @@ export function RideScreen() {
         destination: point('Destination'),
       };
       if (kind === 'estimate') {
-        const r = await request<{ estimated_fare: number; source: string }>(
-          '/rickshaw/estimate',
-          { method: 'POST', body: JSON.stringify(body) },
-        );
+        const r = await estimateFare(body.pickup, body.destination);
         setMessage(
-          'Estimated fare ₹' +
-            r.data.estimated_fare +
-            ' · ' +
-            r.data.source.replace(/_/g, ' ') +
-            '. Final fare may vary.',
+          t('Estimated fare ₹{fare} · {source}. Final fare may vary.', {
+            fare: r.data.estimated_fare ?? '—',
+            source: t((r.data.source || 'estimate').replace(/_/g, ' ')),
+          }),
         );
       } else {
-        const r = await request<{ id: string; status: string }>(
-          '/rickshaw/requests',
-          { method: 'POST', body: JSON.stringify(body) },
-        );
+        const r = await requestRide(body.pickup, body.destination);
         setId(r.data.id);
-        setMessage('Request sent. Waiting for an available driver.');
+        setMessage(t('Request sent. Waiting for an available driver.'));
       }
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Ride request failed.');
+      setMessage(e instanceof Error ? e.message : t('Ride request failed.'));
     } finally {
       setBusy(false);
     }
@@ -74,15 +73,15 @@ export function RideScreen() {
   return (
     <Page back={() => nav.goBack()}>
       <Heading
-        title="Find an auto"
-        subtitle="Request an auto rickshaw using your pickup and destination coordinates."
+        title={t('Find an auto')}
+        subtitle={t('Request an auto rickshaw using your pickup and destination coordinates.')}
       />
       <Text style={ui.body}>
-        Driver availability is confirmed after you request a ride.
+        {t('Driver availability is confirmed after you request a ride.')}
       </Text>
       <Button
         quiet
-        title="Use my current pickup location"
+        title={t('Use my current pickup location')}
         busy={busy}
         onPress={async () => {
           setBusy(true);
@@ -94,7 +93,7 @@ export function RideScreen() {
                 'Pickup latitude': String(result.coordinates!.latitude),
                 'Pickup longitude': String(result.coordinates!.longitude),
               }));
-            else setMessage(result.message || 'Location unavailable.');
+            else setMessage(result.message || t('Location unavailable.'));
           } finally {
             setBusy(false);
           }
@@ -108,7 +107,7 @@ export function RideScreen() {
       ].map(label => (
         <Field
           key={label}
-          label={label}
+          label={t(label)}
           keyboardType="numbers-and-punctuation"
           value={values[label] || ''}
           onChangeText={value => setValues(v => ({ ...v, [label]: value }))}
@@ -117,7 +116,7 @@ export function RideScreen() {
       <Message text={message} />
       {id ? (
         <Button
-          title="Refresh ride status"
+          title={t('Refresh ride status')}
           busy={busy}
           onPress={() => act('status')}
         />
@@ -125,12 +124,12 @@ export function RideScreen() {
         <>
           <Button
             quiet
-            title="Estimate fare"
+            title={t('Estimate fare')}
             busy={busy}
             onPress={() => act('estimate')}
           />
           <Button
-            title="Request auto"
+            title={t('Request auto')}
             busy={busy}
             onPress={() => act('request')}
           />

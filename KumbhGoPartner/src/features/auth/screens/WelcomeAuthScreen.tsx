@@ -1,12 +1,16 @@
 import { BrandLogo } from '../../../shared/components/BrandLogo';
-import { AppearanceControl } from '../../../shared/components/AppearanceSettings';
-import React, { useState } from 'react';
-import { Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BackHandler, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ShieldCheck } from 'lucide-react-native';
 import { request, setSessionTokens } from '../../../core/api/api-client';
+import { PUBLIC_CONFIG } from '../../../core/config/public-config';
+import { createDevelopmentPartnerUser } from '../../../core/config/development-preview';
 import { SessionPayload } from '../../../core/types/api';
+import type { PartnerType } from '../../onboarding/types/partner';
 import { useSession } from '../../../app/providers/SessionProvider';
+import { useLanguage } from '../../../core/i18n/LanguageProvider';
+import type { Language } from '../../../core/i18n/LanguageProvider';
 import {
   Page,
   Heading,
@@ -23,7 +27,7 @@ export function WelcomeAuthScreen() {
   const [step, setStep] = useState<'welcome' | 'language' | 'role' | 'auth'>(
     'welcome',
   );
-  const [language, setLanguage] = useState('en-IN');
+  const { language, setLanguage, t } = useLanguage();
   const [role, setRole] = useState('HOTEL');
   const [register, setRegister] = useState(false);
   const [otp, setOtp] = useState(false);
@@ -35,7 +39,50 @@ export function WelcomeAuthScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const partner = true;
+
+  const back = useCallback(() => {
+    setError('');
+    setStep(current => {
+      switch (current) {
+        case 'auth':
+          return 'role';
+        case 'role':
+          return 'language';
+        case 'language':
+          return 'welcome';
+        default:
+          return current;
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        if (step === 'welcome') return false;
+        back();
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [back, step]);
+
   async function submit() {
+    // Development preview only; keep real authentication available for other flows.
+    if (
+      __DEV__ &&
+      PUBLIC_CONFIG.environment === 'development' &&
+      !register &&
+      !otp &&
+      !phone.trim() &&
+      !password
+    ) {
+      setError('');
+      signIn(createDevelopmentPartnerUser(role as PartnerType));
+      return;
+    }
+
     setBusy(true);
     setError('');
     try {
@@ -92,46 +139,47 @@ export function WelcomeAuthScreen() {
   }
   if (step === 'welcome')
     return (
-      <Page>
-        <View style={[ui.row, ui.wrap]}>
-          <View style={ui.brandHeading}>
-            <Text style={ui.eyebrow}>
-              {partner ? 'KUMBHGO PARTNER' : 'KUMBHGO'}
-            </Text>
-            <Text style={ui.body}>Nashik · Trimbakeshwar</Text>
+      <Page withoutTabs>
+        <View style={ui.welcomeContent}>
+          <View style={ui.welcomeBrand}>
+            <BrandLogo size={58} />
+            <View style={ui.welcomeBrandText}>
+              <Text style={ui.eyebrow}>{t('KUMBHGO PARTNER')}</Text>
+              <Text style={ui.body}>{t('Nashik · Trimbakeshwar')}</Text>
+            </View>
           </View>
-          <AppearanceControl />
-        </View>
-        <View style={[ui.card, ui.brandHero]}>
-          <BrandLogo size={164} />
-          <Text style={ui.eyebrow}>YOUR NASHIK COMPANION</Text>
-        </View>
-        <Heading
-          title={
-            partner
-              ? 'Your business.\nOur shared journey.'
-              : 'Your Kumbh.\nYour way.'
-          }
-          subtitle={
-            partner
-              ? 'Welcome pilgrims. Manage your service and bookings in one place.'
-              : 'Sacred places, local essentials and a simpler pilgrimage.'
-          }
-        />
-        <Button title="Get started" onPress={() => setStep('language')} />
-        <View style={ui.row}>
-          <ShieldCheck color={palette.green} />
-          <Text style={ui.body}>Made for the journey ahead.</Text>
+          <View style={ui.welcomeHero}>
+            <Text style={[ui.eyebrow, ui.inverse]}>
+              {t('PARTNER WITH KUMBHGO')}
+            </Text>
+            <View style={ui.grow}>
+              <Text accessibilityRole="header" style={ui.welcomeHeroTitle}>
+                {t('Your business.\nOur shared journey.')}
+              </Text>
+              <Text style={[ui.body, ui.welcomeHeroCopy]}>
+                {t(
+                  'Welcome pilgrims. Manage your service and bookings in one place.',
+                )}
+              </Text>
+            </View>
+            <View style={ui.welcomeFooter}>
+              <ShieldCheck color={palette.onHero} size={22} />
+              <Text style={[ui.body, ui.welcomeHeroCopy]}>
+                {t('Made for the journey ahead.')}
+              </Text>
+            </View>
+          </View>
+          <Button title="Get started" onPress={() => setStep('language')} />
         </View>
       </Page>
     );
   if (step === 'language')
     return (
-      <Page back={() => setStep('welcome')}>
+      <Page withoutTabs back={back}>
         <Heading
           eyebrow="MAKE YOURSELF AT HOME"
           title="Choose your language"
-          subtitle="अपनी भाषा चुनें • तुमची भाषा निवडा"
+          subtitle="Choose the language you are most comfortable with."
         />
         {[
           ['en-IN', 'English'],
@@ -142,7 +190,9 @@ export function WelcomeAuthScreen() {
             key={value}
             label={label}
             selected={language === value}
-            onPress={() => setLanguage(value)}
+            onPress={() => {
+              void setLanguage(value as Language);
+            }}
           />
         ))}
         <Button
@@ -153,7 +203,7 @@ export function WelcomeAuthScreen() {
     );
   if (step === 'role')
     return (
-      <Page back={() => setStep('language')}>
+      <Page withoutTabs back={back}>
         <Heading
           eyebrow="PARTNER WITH KUMBHGO"
           title="What do you offer?"
@@ -179,14 +229,9 @@ export function WelcomeAuthScreen() {
       </Page>
     );
   return (
-    <Page
-      back={() => {
-        setStep(partner ? 'role' : 'language');
-        setError('');
-      }}
-    >
+    <Page withoutTabs back={back}>
       <Heading
-        eyebrow={partner ? 'KUMBHGO PARTNER' : 'KUMBHGO'}
+        eyebrow={t(partner ? 'KUMBHGO PARTNER' : 'KUMBHGO')}
         title={register ? 'Start your journey' : 'Welcome back'}
         subtitle={
           register
@@ -220,8 +265,9 @@ export function WelcomeAuthScreen() {
           />
         ) : (
           <Text style={ui.body}>
-            We will send a code if phone verification is enabled. Existing
-            accounts only.
+            {t(
+              'We will send a code if phone verification is enabled. Existing accounts only.',
+            )}
           </Text>
         )
       ) : (
@@ -233,6 +279,16 @@ export function WelcomeAuthScreen() {
         />
       )}
       <Message text={error} />
+      {!register &&
+        !otp &&
+        __DEV__ &&
+        PUBLIC_CONFIG.environment === 'development' && (
+          <Text style={ui.caption}>
+            {t(
+              'Leave phone and password blank to open the sample partner workspace.',
+            )}
+          </Text>
+        )}
       <Button
         title={
           otp

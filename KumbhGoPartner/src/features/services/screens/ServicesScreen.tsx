@@ -12,6 +12,7 @@ import {
   Message,
   useKit,
 } from '../../../shared/components/Kit';
+import { useLanguage } from '../../../core/i18n/LanguageProvider';
 type RecordItem = {
   id: string;
   name?: string;
@@ -22,8 +23,9 @@ type RecordItem = {
 };
 export function ServicesScreen() {
   const { ui } = useKit();
+  const { t } = useLanguage();
 
-  const { profile, refresh } = useWorkspace();
+  const { profile, catalog, refresh, developmentPreview } = useWorkspace();
   const [values, setValues] = useState<Record<string, string>>({});
   const [items, setItems] = useState<RecordItem[]>([]);
   const [message, setMessage] = useState('');
@@ -47,6 +49,17 @@ export function ServicesScreen() {
   };
   const load = async () => {
     if (!profile) return;
+    if (developmentPreview) {
+      setListingId('development-preview-listing');
+      if (profile.partner_type === 'AUTO_RICKSHAW')
+        setItems([
+          {
+            id: 'DEMO-RIDE-001',
+            ride_status: 'searching',
+          },
+        ]);
+      return;
+    }
     if (['HOTEL', 'RESTAURANT', 'PARKING'].includes(profile.partner_type)) {
       const listing = await request<RecordItem | null>(business + '/listing');
       setListingId(listing.data?.id || '');
@@ -81,6 +94,10 @@ export function ServicesScreen() {
   );
   const publish = () =>
     run(async () => {
+      if (developmentPreview) {
+        setMessage('Saved in development preview.');
+        return;
+      }
       const common = profile.common;
       const body = {
         name: String(common.business_name),
@@ -106,6 +123,18 @@ export function ServicesScreen() {
     });
   const add = () =>
     run(async () => {
+      if (developmentPreview) {
+        setItems(current => [
+          ...current,
+          {
+            id: `DEMO-ROOM-${Date.now()}`,
+            name: values.name,
+            price: Number(values.price),
+          },
+        ]);
+        setMessage('Saved in development preview.');
+        return;
+      }
       const payload = {
         name: values.name,
         price: Number(values.price),
@@ -126,7 +155,10 @@ export function ServicesScreen() {
   return (
     <Page>
       <Heading
-        eyebrow={role?.replace(/_/g, ' ')}
+        eyebrow={
+          catalog?.roles.find(item => item.type === role)?.label ??
+          role?.replace(/_/g, ' ')
+        }
         title="Manage your service"
         subtitle={String(profile.common.business_name)}
       />
@@ -146,8 +178,8 @@ export function ServicesScreen() {
           ) : !listingId ? (
             <>
               <Text style={ui.body}>
-                Publish your verified business profile before adding{' '}
-                {role === 'HOTEL' ? 'rooms' : 'menu items'}.
+                {t('Publish your verified business profile before adding')}{' '}
+                {t(role === 'HOTEL' ? 'rooms' : 'menu items')}.
               </Text>
               <Button title="Publish listing" busy={busy} onPress={publish} />
             </>
@@ -155,7 +187,7 @@ export function ServicesScreen() {
             <>
               <View style={ui.card}>
                 <Text style={ui.heading}>
-                  {role === 'HOTEL' ? 'Add a room type' : 'Add a menu item'}
+                  {t(role === 'HOTEL' ? 'Add a room type' : 'Add a menu item')}
                 </Text>
                 {field('name', 'Name')}
                 {field('price', 'Price in rupees', true)}
@@ -191,6 +223,12 @@ export function ServicesScreen() {
                         busy={busy}
                         onPress={() =>
                           run(async () => {
+                            if (developmentPreview) {
+                              setMessage(
+                                'Availability saved in development preview.',
+                              );
+                              return;
+                            }
                             await request(
                               business + '/rooms/' + item.id + '/availability',
                               {
@@ -215,7 +253,7 @@ export function ServicesScreen() {
       ) : role === 'AUTO_RICKSHAW' ? (
         <>
           <View style={ui.card}>
-            <Text style={ui.heading}>Your vehicle</Text>
+            <Text style={ui.heading}>{t('Your vehicle')}</Text>
             <Text style={ui.body}>{profile.details.vehicle_number}</Text>
             <Button
               quiet
@@ -253,6 +291,10 @@ export function ServicesScreen() {
               busy={busy}
               onPress={() =>
                 run(async () => {
+                  if (developmentPreview) {
+                    setMessage('Saved in development preview.');
+                    return;
+                  }
                   if (!values.latitude || !values.longitude)
                     throw new Error('Enter your current coordinates.');
                   await request('/driver/profile', {
@@ -273,7 +315,10 @@ export function ServicesScreen() {
           </View>
           {items.map(item => (
             <View key={item.id} style={ui.card}>
-              <Text style={ui.heading}>Ride · {item.ride_status}</Text>
+              <Text style={ui.heading}>
+                {t('Ride')} ·{' '}
+                {t((item.ride_status ?? '').replace(/_/g, ' ').toUpperCase())}
+              </Text>
               <Text style={ui.body}>{item.id}</Text>
               {(item.ride_status === 'searching'
                 ? ['accepted']
@@ -288,10 +333,20 @@ export function ServicesScreen() {
                 <Button
                   key={status}
                   quiet
-                  title={status.replace(/_/g, ' ')}
+                  title={t(status.replace(/_/g, ' ').toUpperCase())}
                   busy={busy}
                   onPress={() =>
                     run(async () => {
+                      if (developmentPreview) {
+                        setItems(current =>
+                          current.map(currentItem =>
+                            currentItem.id === item.id
+                              ? { ...currentItem, ride_status: status }
+                              : currentItem,
+                          ),
+                        );
+                        return;
+                      }
                       await request('/driver/requests/' + item.id + '/status', {
                         method: 'POST',
                         body: JSON.stringify({ status }),
@@ -307,8 +362,9 @@ export function ServicesScreen() {
       ) : (
         <>
           <Text style={ui.body}>
-            Update your public service information and whether you are accepting
-            new requests.
+            {t(
+              'Update your public service information and whether you are accepting new requests.',
+            )}
           </Text>
           {(role === 'BUS'
             ? ['route', 'schedule']
@@ -333,6 +389,10 @@ export function ServicesScreen() {
             busy={busy}
             onPress={() =>
               run(async () => {
+                if (developmentPreview) {
+                  setMessage('Saved in development preview.');
+                  return;
+                }
                 await request('/partners/me/operations', {
                   method: 'PUT',
                   body: JSON.stringify({ ...values, available }),
@@ -344,7 +404,7 @@ export function ServicesScreen() {
           />
           {Object.entries(profile.operations || {}).map(([key, value]) => (
             <Text key={key} style={ui.body}>
-              {key.replace(/_/g, ' ')}: {String(value)}
+              {t(key.replace(/_/g, ' '))}: {String(value)}
             </Text>
           ))}
         </>

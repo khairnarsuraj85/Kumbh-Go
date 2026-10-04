@@ -1,12 +1,18 @@
-import { BrandLogo } from '../../../shared/components/BrandLogo';
-import { AppearanceControl } from '../../../shared/components/AppearanceSettings';
-import React, { useState } from 'react';
-import { Text, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BackHandler, Text, View } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
-import { request, setSessionTokens } from '../../../core/api/api-client';
-import { SessionPayload } from '../../../core/types/api';
+import { PUBLIC_CONFIG } from '../../../core/config/public-config';
+import { setSessionTokens } from '../../../core/api/api-client';
+import {
+  loginUser,
+  registerUser,
+  sendOtp,
+  verifyOtp,
+} from '../api/auth-api';
+import { updateProfile } from '../../profile/api/profile-api';
 import { useSession } from '../../../app/providers/SessionProvider';
+import { useLanguage } from '../../../app/providers/LanguageProvider';
+import { BrandLogo } from '../../../shared/components/BrandLogo';
 import {
   Page,
   Heading,
@@ -16,15 +22,14 @@ import {
   Message,
   useKit,
 } from '../../../shared/components/Kit';
+
+type OnboardingStep = 'welcome' | 'language' | 'auth';
+
 export function WelcomeAuthScreen() {
   const { palette, ui } = useKit();
-
   const { signIn } = useSession();
-  const [step, setStep] = useState<'welcome' | 'language' | 'role' | 'auth'>(
-    'welcome',
-  );
-  const [language, setLanguage] = useState('en-IN');
-  const [role, setRole] = useState('HOTEL');
+  const { language, setLanguage, t } = useLanguage();
+  const [step, setStep] = useState<OnboardingStep>('welcome');
   const [register, setRegister] = useState(false);
   const [otp, setOtp] = useState(false);
   const [challenge, setChallenge] = useState('');
@@ -34,176 +39,183 @@ export function WelcomeAuthScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const partner = false;
+
+  const back = useCallback(() => {
+    setError('');
+    setStep(current => (current === 'auth' ? 'language' : 'welcome'));
+  }, []);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        if (step === 'welcome') return false;
+        back();
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [back, step]);
+
   async function submit() {
+    // Development-only shortcut: keep the real login flow below for normal builds.
+    if (
+      __DEV__ &&
+      PUBLIC_CONFIG.environment === 'development' &&
+      !register &&
+      !otp
+    ) {
+      setError('');
+      signIn({
+        id: 'development-user',
+        name: 'Development User',
+        phone: phone.trim() || '+910000000000',
+        email: null,
+        language,
+        role: 'user',
+      });
+      return;
+    }
+
     setBusy(true);
     setError('');
     try {
       if (!/^\+?[1-9][0-9]{9,14}$/.test(phone.trim()))
-        throw new Error('Enter your phone number with country code.');
+        throw new Error(t('Enter your phone number with country code.'));
       if (otp && !challenge) {
-        const sent = await request<{ challenge_id: string }>('/auth/otp/send', {
-          method: 'POST',
-          body: JSON.stringify({ phone: phone.trim() }),
-        });
+        const sent = await sendOtp(phone.trim());
         setChallenge(sent.data.challenge_id);
         return;
       }
+      if (otp && !/^\d{6}$/.test(code))
+        throw new Error(t('Enter the 6-digit verification code.'));
       if (register && (!name.trim() || password.length < 12))
         throw new Error(
-          'Enter your name and a password of at least 12 characters.',
+          t('Enter your name and a password of at least 12 characters.'),
         );
-      const payload = otp
-        ? { phone: phone.trim(), challenge_id: challenge, code }
+
+      const result = otp
+        ? await verifyOtp({ phone: phone.trim(), challenge_id: challenge, code })
         : register
-          ? {
+          ? await registerUser({
               name: name.trim(),
               phone: phone.trim(),
               password,
               language,
-              account_type: partner ? 'business_owner' : 'user',
-            }
-          : { phone: phone.trim(), password };
-      const result = await request<SessionPayload>(
-        otp ? '/auth/otp/verify' : register ? '/auth/register' : '/auth/login',
-        { method: 'POST', body: JSON.stringify(payload) },
-      );
-      if (
-        partner &&
-        !['business_owner', 'driver', 'admin', 'super_admin'].includes(
-          result.data.user.role,
-        )
-      )
-        throw new Error('Use a partner account to sign in here.');
+            })
+          : await loginUser({ phone: phone.trim(), password });
+      if (result.data.user.role.toLowerCase() !== 'user')
+        throw new Error(t('Use the KumbhGo Partner app for this account.'));
+
       await setSessionTokens(
         result.data.access_token,
         result.data.refresh_token ?? null,
       );
-      await Promise.all([
-        AsyncStorage.setItem('language', language),
-        AsyncStorage.setItem('partner_type', role),
-      ]);
-      signIn(result.data.user);
+      let signedInUser = result.data.user;
+      if (signedInUser.language !== language) {
+        try {
+          signedInUser = (await updateProfile({ language })).data;
+        } catch {
+          // Preserve the selected language locally if syncing the profile fails.
+        }
+      }
+      signIn(signedInUser);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Sign in failed.');
+      setError(e instanceof Error ? e.message : t('Sign in failed.'));
     } finally {
       setBusy(false);
     }
   }
+
   if (step === 'welcome')
     return (
-      <Page>
-        <View style={[ui.row, ui.wrap]}>
-          <View style={ui.brandHeading}>
-            <Text style={ui.eyebrow}>
-              {partner ? 'KUMBHGO PARTNER' : 'KUMBHGO'}
-            </Text>
-            <Text style={ui.body}>Nashik · Trimbakeshwar</Text>
+      <Page withoutTabs>
+        <View style={ui.welcomeContent}>
+          <View style={ui.welcomeBrand}>
+            <BrandLogo size={58} />
+            <View style={ui.welcomeBrandText}>
+              <Text style={ui.eyebrow}>{t('KUMBHGO')}</Text>
+              <Text style={ui.body}>{t('Nashik · Trimbakeshwar')}</Text>
+            </View>
           </View>
-          <AppearanceControl />
-        </View>
-        <View style={[ui.card, ui.brandHero]}>
-          <BrandLogo size={164} />
-          <Text style={ui.eyebrow}>YOUR NASHIK COMPANION</Text>
-        </View>
-        <Heading
-          title={
-            partner
-              ? 'Your business.\nOur shared journey.'
-              : 'Your Kumbh.\nYour way.'
-          }
-          subtitle={
-            partner
-              ? 'Welcome pilgrims. Manage your service and bookings in one place.'
-              : 'Sacred places, local essentials and a simpler pilgrimage.'
-          }
-        />
-        <Button title="Get started" onPress={() => setStep('language')} />
-        <View style={ui.row}>
-          <ShieldCheck color={palette.green} />
-          <Text style={ui.body}>Made for the journey ahead.</Text>
+          <View style={ui.welcomeHero}>
+            <Text style={[ui.eyebrow, ui.inverse]}>
+              {t('YOUR NASHIK COMPANION')}
+            </Text>
+            <View style={ui.grow}>
+              <Text accessibilityRole="header" style={ui.welcomeHeroTitle}>
+                {t('Your Kumbh,\nyour way.')}
+              </Text>
+              <Text style={[ui.body, ui.welcomeHeroCopy]}>
+                {t(
+                  'Sacred places, local essentials and a simpler pilgrimage.',
+                )}
+              </Text>
+            </View>
+            <View style={ui.welcomeFooter}>
+              <ShieldCheck color={palette.onHero} size={22} />
+              <Text style={[ui.body, ui.welcomeHeroCopy]}>
+                {t('Made for the journey ahead.')}
+              </Text>
+            </View>
+          </View>
+          <Button title={t('Get started')} onPress={() => setStep('language')} />
         </View>
       </Page>
     );
+
   if (step === 'language')
     return (
-      <Page back={() => setStep('welcome')}>
+      <Page withoutTabs back={back}>
         <Heading
-          eyebrow="MAKE YOURSELF AT HOME"
-          title="Choose your language"
-          subtitle="अपनी भाषा चुनें • तुमची भाषा निवडा"
+          eyebrow={t('MAKE YOURSELF AT HOME')}
+          title={t('Choose your language')}
+          subtitle={t('Choose the language you are most comfortable with.')}
         />
-        {[
-          ['en-IN', 'English'],
-          ['hi-IN', 'हिन्दी'],
-          ['mr-IN', 'मराठी'],
-        ].map(([value, label]) => (
-          <Choice
-            key={value}
-            label={label}
-            selected={language === value}
-            onPress={() => setLanguage(value)}
-          />
-        ))}
-        <Button
-          title="Continue"
-          onPress={() => setStep(partner ? 'role' : 'auth')}
-        />
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={t('Choose your language')}
+          style={ui.headingGroup}
+        >
+          {[
+            ['en-IN', 'English'],
+            ['hi-IN', 'हिन्दी'],
+            ['mr-IN', 'मराठी'],
+          ].map(([value, label]) => (
+            <Choice
+              key={value}
+              label={t(label)}
+              selected={language === value}
+              fullWidth
+              onPress={() => setLanguage(value as typeof language)}
+            />
+          ))}
+        </View>
+        <Button title={t('Continue')} onPress={() => setStep('auth')} />
       </Page>
     );
-  if (step === 'role')
-    return (
-      <Page back={() => setStep('language')}>
-        <Heading
-          eyebrow="PARTNER WITH KUMBHGO"
-          title="What do you offer?"
-          subtitle="Your workspace and verification requirements will match your service."
-        />
-        {[
-          ['HOTEL', 'Hotel / stay'],
-          ['RESTAURANT', 'Restaurant'],
-          ['AUTO_RICKSHAW', 'Auto rickshaw'],
-          ['CAB', 'Cab'],
-          ['PARKING', 'Parking'],
-          ['BUS', 'Bus operator'],
-          ['OTHER', 'Other service'],
-        ].map(([value, label]) => (
-          <Choice
-            key={value}
-            label={label}
-            selected={role === value}
-            onPress={() => setRole(value)}
-          />
-        ))}
-        <Button title="Continue" onPress={() => setStep('auth')} />
-      </Page>
-    );
+
   return (
-    <Page
-      back={() => {
-        setStep(partner ? 'role' : 'language');
-        setError('');
-      }}
-    >
+    <Page withoutTabs back={back}>
       <Heading
-        eyebrow={partner ? 'KUMBHGO PARTNER' : 'KUMBHGO'}
-        title={register ? 'Start your journey' : 'Welcome back'}
+        eyebrow={t('KUMBHGO')}
+        title={register ? t('Start your journey') : t('Welcome back')}
         subtitle={
           register
-            ? 'Create an account to save your plans and keep everything together.'
-            : 'Your journey continues here.'
+            ? t('Create an account to save your plans and keep everything together.')
+            : t('Your journey continues here.')
         }
       />
       {register && (
         <Field
-          label="Full name"
+          label={t('Full name')}
           autoCapitalize="words"
           value={name}
           onChangeText={setName}
         />
       )}
       <Field
-        label="Phone number"
+        label={t('Phone number')}
         keyboardType="phone-pad"
         placeholder="+91"
         value={phone}
@@ -212,7 +224,7 @@ export function WelcomeAuthScreen() {
       {otp ? (
         challenge ? (
           <Field
-            label="Verification code"
+            label={t('Verification code')}
             keyboardType="number-pad"
             maxLength={6}
             value={code}
@@ -220,13 +232,14 @@ export function WelcomeAuthScreen() {
           />
         ) : (
           <Text style={ui.body}>
-            We will send a code if phone verification is enabled. Existing
-            accounts only.
+            {t(
+              'We will send a code if phone verification is enabled. Existing accounts only.',
+            )}
           </Text>
         )
       ) : (
         <Field
-          label={register ? 'Password (12+ characters)' : 'Password'}
+          label={register ? t('Password (12+ characters)') : t('Password')}
           secureTextEntry
           value={password}
           onChangeText={setPassword}
@@ -237,11 +250,11 @@ export function WelcomeAuthScreen() {
         title={
           otp
             ? challenge
-              ? 'Verify and sign in'
-              : 'Send code'
+              ? t('Verify and sign in')
+              : t('Send code')
             : register
-              ? 'Create account'
-              : 'Sign in'
+              ? t('Create account')
+              : t('Sign in')
         }
         busy={busy}
         onPress={submit}
@@ -249,21 +262,25 @@ export function WelcomeAuthScreen() {
       <Button
         quiet
         title={
-          register ? 'Already registered? Sign in' : 'New here? Create account'
+          register
+            ? t('Already registered? Sign in')
+            : t('New here? Create account')
         }
         onPress={() => {
           setRegister(!register);
           setOtp(false);
+          setChallenge('');
           setError('');
         }}
       />
       {!register && (
         <Button
           quiet
-          title={otp ? 'Use password instead' : 'Sign in with a code'}
+          title={otp ? t('Use password instead') : t('Sign in with a code')}
           onPress={() => {
             setOtp(!otp);
             setChallenge('');
+            setCode('');
             setError('');
           }}
         />

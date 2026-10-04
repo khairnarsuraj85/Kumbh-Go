@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { WebView } from 'react-native-webview';
 import { mapHtml } from './mapHtml';
 import { Linking, Text } from 'react-native';
 import { MapPin } from 'lucide-react-native';
-import { request } from '../../core/api/api-client';
+import { listNearbyGhats } from '../discovery/api/discovery-api';
+import { useLanguage } from '../../app/providers/LanguageProvider';
 import { DiscoveryItem } from '../../core/types/api';
 import {
   Page,
@@ -15,21 +16,22 @@ import {
 } from '../../shared/components/Kit';
 export function GhatMapScreen() {
   const { ui, scheme } = useKit();
+  const { t } = useLanguage();
 
   const [items, setItems] = useState<DiscoveryItem[]>([]);
   const [error, setError] = useState('');
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
-      const r = await request<DiscoveryItem[]>('/places/nearby?category=ghat');
+      const r = await listNearbyGhats();
       setItems(r.data);
       setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load ghats.');
+      setError(e instanceof Error ? e.message : t('Could not load ghats.'));
     }
-  };
+  }, [t]);
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
   const source = useMemo(
     () => ({ html: mapHtml(items, scheme === 'dark') }),
     [items, scheme],
@@ -37,9 +39,9 @@ export function GhatMapScreen() {
   return (
     <Page>
       <Heading
-        eyebrow="ALONG THE SACRED RIVER"
-        title="Ghat map"
-        subtitle="Choose a published ghat to open its location and directions in your map app."
+        eyebrow={t('ALONG THE SACRED RIVER')}
+        title={t('Ghat map')}
+        subtitle={t('Choose a published ghat to open its location and directions in your map app.')}
       />
       <WebView
         source={source}
@@ -49,7 +51,7 @@ export function GhatMapScreen() {
         scrollEnabled={false}
         onShouldStartLoadWithRequest={value => value.url === 'about:blank'}
         onError={() =>
-          setError('Map unavailable. Use the places and directions below.')
+          setError(t('Map unavailable. Use the places and directions below.'))
         }
       />
       <Message text={error} />
@@ -57,7 +59,7 @@ export function GhatMapScreen() {
         <Tile
           key={item.id}
           icon={MapPin}
-          title={item.name || 'Ghat'}
+          title={item.name || t('Ghat')}
           description={item.address}
           onPress={() => {
             if (
@@ -69,14 +71,14 @@ export function GhatMapScreen() {
                   item.latitude +
                   ',' +
                   item.longitude,
-              ).catch(() => setError('Unable to open maps.'));
+              ).catch(() => setError(t('Unable to open maps.')));
           }}
         />
       ))}
       {!items.length && !error && (
-        <Text style={ui.body}>Published ghat locations will appear here.</Text>
+        <Text style={ui.body}>{t('Published ghat locations will appear here.')}</Text>
       )}
-      <Button quiet title="Refresh locations" onPress={load} />
+      <Button quiet title={t('Refresh locations')} onPress={load} />
     </Page>
   );
 }

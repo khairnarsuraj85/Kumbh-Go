@@ -1,6 +1,7 @@
 import React from 'react';
 import { initializeMonitoring } from './src/core/monitoring';
 initializeMonitoring();
+import { LanguageProvider } from './src/core/i18n/LanguageProvider';
 import { ThemeProvider } from './src/core/theme/ThemeProvider';
 import {
   initialWindowMetrics,
@@ -11,9 +12,11 @@ import { AppShell } from './src/navigation/AppShell';
 function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <ThemeProvider>
-        <AppShell />
-      </ThemeProvider>
+      <LanguageProvider>
+        <ThemeProvider>
+          <AppShell />
+        </ThemeProvider>
+      </LanguageProvider>
     </SafeAreaProvider>
   );
 }

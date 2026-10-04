@@ -5,9 +5,11 @@ import { StatusBar, ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { PartnerSessionProvider } from '../app/providers/PartnerSessionProvider';
 import { RootNavigation } from './RootNavigation';
+import { useLanguage } from '../core/i18n/LanguageProvider';
 
 export function AppShell() {
   const { navigationTheme, scheme, ready, palette } = useKit();
+  const { ready: languageReady } = useLanguage();
   return (
     <PartnerSessionProvider>
       <NavigationContainer theme={navigationTheme}>
@@ -17,7 +19,7 @@ export function AppShell() {
         <NavigationBar
           barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'}
         />
-        {ready ? (
+        {ready && languageReady ? (
           <RootNavigation />
         ) : (
           <Page>

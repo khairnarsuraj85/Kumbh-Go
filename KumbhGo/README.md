@@ -1,97 +1,81 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# KumbhGo User App
 
-# Getting Started
+KumbhGo is the React Native CLI app for visitors travelling around Nashik and Trimbakeshwar. It uses the shared KumbhGo API and keeps its existing feature-based structure.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## Local development
 
-## Step 1: Start Metro
+Requirements: Node.js 22.13 or later, Android Studio for Android, and Xcode plus CocoaPods for iOS.
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+Install JavaScript dependencies:
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+```powershell
+npm ci
+```
 
-```sh
-# Using npm
+The development API defaults to `http://localhost:5000`. On a physical Android phone, connect the phone with USB debugging enabled and forward the API and Metro ports:
+
+```powershell
+adb reverse tcp:5000 tcp:5000
+adb reverse tcp:8081 tcp:8081
+npm run configure
+```
+
+Start Metro in one terminal and run the app in another:
+
+```powershell
 npm start
-
-# OR using Yarn
-yarn start
-```
-
-## Step 2: Build and run your app
-
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
 npm run android
-
-# OR using Yarn
-yarn android
 ```
 
-### iOS
+For an Android emulator, set the API URL to `http://10.0.2.2:5000` before `npm run configure`. For a physical phone, keep `http://localhost:5000` and use `adb reverse`.
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+For iOS, configure the API URL as needed, then install native dependencies and run:
 
 ```sh
 bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
 bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
+npm start
 npm run ios
-
-# OR using Yarn
-yarn ios
 ```
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+Development HTTP exceptions are limited to Android debug builds. Android release builds reject non-HTTPS or localhost API URLs.
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+## Theme and language
 
-## Step 3: Modify your app
+On a fresh install, the app follows the device light or dark appearance. Users can choose system, light, or dark appearance later from their account settings. English, Hindi, and Marathi are available from the welcome flow; the selection is saved on the device.
 
-Now that you have successfully run the app, let's make changes!
+## Production configuration
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+Set the API origin and production environment before generating the public build configuration. Production requires an explicit HTTPS URL; localhost is rejected.
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+```powershell
+$env:APP_ENV = 'production'
+$env:KUMBHGO_API_URL = 'https://api.example.com'
+$env:APP_RELEASE = '1.0.0'
+npm run configure
+```
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+`scripts/validate-release-config.cjs` is run by Android release tasks and Xcode Release builds to prevent a development or localhost API URL from shipping.
 
-## Congratulations! :tada:
+### Android app signing
 
-You've successfully run and modified your React Native App. :partying_face:
+Create and store a dedicated release keystore outside the repository. Set these variables in the release environment; do not commit the keystore or passwords:
 
-### Now what?
+```powershell
+$env:KUMBHGO_ANDROID_KEYSTORE_PATH = 'C:\secure\kumbhgo-release.keystore'
+$env:KUMBHGO_ANDROID_KEYSTORE_PASSWORD = 'set-in-your-secret-store'
+$env:KUMBHGO_ANDROID_KEY_ALIAS = 'kumbhgo-release'
+$env:KUMBHGO_ANDROID_KEY_PASSWORD = 'set-in-your-secret-store'
+Set-Location android
+.\gradlew.bat app:bundleRelease
+```
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+The iOS target uses bundle identifier `com.kumbhgo.user`; configure the matching Apple signing team and provisioning profile in Xcode before archiving.
 
-# Troubleshooting
+## Checks
 
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+```powershell
+npm run typecheck
+npm run lint
+npm test -- --runInBand
+```

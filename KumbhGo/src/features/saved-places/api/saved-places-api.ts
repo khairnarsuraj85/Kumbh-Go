@@ -1,7 +1,7 @@
 import {request} from '../../../core/api/api-client';
 
 export async function listSavedPlaces() {
-  return request<unknown[]>('/users/me/saved-places');
+  return request<Record<string, unknown>[]>('/users/me/saved-places');
 }
 
 export async function savePlace(placeId: string, placeType: 'restaurant' | 'hotel' | 'parking' | 'place') {

@@ -11,10 +11,12 @@ import {
   Message,
   useKit,
 } from '../../../shared/components/Kit';
+import { useLanguage } from '../../../core/i18n/LanguageProvider';
 export function ProfileScreen() {
   const { ui } = useKit();
+  const { t } = useLanguage();
 
-  const { profile, refresh } = useWorkspace();
+  const { profile, catalog, refresh, developmentPreview } = useWorkspace();
   const { user, signOut } = useSession();
   const [message, setMessage] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -25,17 +27,22 @@ export function ProfileScreen() {
       <View style={ui.card}>
         <Text style={ui.body}>{user?.phone}</Text>
         <Text style={ui.heading}>
-          {profile?.partner_type.replace(/_/g, ' ')}
+          {t(
+            catalog?.roles.find(item => item.type === profile?.partner_type)
+              ?.label ?? profile?.partner_type.replace(/_/g, ' ') ?? '',
+          )}
         </Text>
         <Text style={ui.body}>
-          Verification: {profile?.verification_status}
+          {t('Verification: ')}
+          {t(profile?.verification_status.replace(/_/g, ' ') ?? '')}
         </Text>
         <Text style={ui.body}>
-          Membership: {profile?.access.subscription.status}
+          {t('Membership: ')}
+          {t(profile?.access.subscription.status.replace(/_/g, ' ') ?? '')}
         </Text>
         <Text style={ui.body}>
           ₹{(profile?.access.subscription.plan.monthly_price_minor || 0) / 100}
-          /month
+          {t('/month')}
         </Text>
       </View>
       <AppearanceSettings />
@@ -43,13 +50,20 @@ export function ProfileScreen() {
       {confirm ? (
         <>
           <Text style={ui.body}>
-            Cancelling ends operational access immediately. Your verification
-            records remain available. A cancelled trial cannot restart.
+            {t(
+              'Cancelling ends operational access immediately. Your verification records remain available. A cancelled trial cannot restart.',
+            )}
           </Text>
           <Button
             title="Confirm cancellation"
             busy={busy}
             onPress={async () => {
+              if (developmentPreview) {
+                setMessage(
+                  t('Subscription changes are unavailable in development preview.'),
+                );
+                return;
+              }
               setBusy(true);
               try {
                 await request('/partners/me/subscription/cancel', {

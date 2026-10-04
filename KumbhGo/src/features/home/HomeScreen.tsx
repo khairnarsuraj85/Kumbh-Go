@@ -17,7 +17,9 @@ import {
 } from 'lucide-react-native';
 import { RootNavigation } from '../../navigation/root-types';
 import { useSession } from '../../app/providers/SessionProvider';
-import { request } from '../../core/api/api-client';
+import { useLanguage } from '../../app/providers/LanguageProvider';
+import { listUpdates } from '../kumbh/api/kumbh-api';
+import { KumbhUpdate } from '../kumbh/api/kumbh-api';
 import {
   Page,
   Heading,
@@ -31,13 +33,12 @@ export function HomeScreen() {
 
   const nav = useNavigation<RootNavigation>();
   const { user } = useSession();
-  const [updates, setUpdates] = useState<
-    { id: string; title: string; description: string }[]
-  >([]);
+  const { t } = useLanguage();
+  const [updates, setUpdates] = useState<KumbhUpdate[]>([]);
   const [message, setMessage] = useState('');
   useEffect(() => {
     let active = true;
-    request<typeof updates>('/kumbh/updates?limit=3')
+    listUpdates(3)
       .then(r => {
         if (active) setUpdates(r.data);
       })
@@ -48,26 +49,21 @@ export function HomeScreen() {
       active = false;
     };
   }, []);
-  const welcome =
-    user?.language === 'hi-IN'
-      ? 'आपकी यात्रा,\nहमारा साथ।'
-      : user?.language === 'mr-IN'
-        ? 'तुमचा प्रवास,\nआमची साथ.'
-        : 'Every journey begins\nwith a little faith.';
+  const welcome = t('Every journey begins\nwith a little faith.');
   return (
     <Page>
       <View style={ui.row}>
         <BrandLogo size={56} />
         <View style={ui.grow}>
-          <Text style={ui.eyebrow}>KUMBHGO</Text>
+          <Text style={ui.eyebrow}>{t('KUMBHGO')}</Text>
           <View style={ui.row}>
             <MapPin size={14} color={palette.orange} />
-            <Text style={ui.body}>Nashik · Trimbakeshwar</Text>
+            <Text style={ui.body}>{t('Nashik · Trimbakeshwar')}</Text>
           </View>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Notifications"
+          accessibilityLabel={t('Notifications')}
           style={ui.iconButton}
           onPress={() => nav.navigate('Account', { section: 'notifications' })}
         >
@@ -75,7 +71,7 @@ export function HomeScreen() {
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Profile"
+          accessibilityLabel={t('Profile')}
           style={ui.iconButton}
           onPress={() => nav.navigate('Account', { section: 'profile' })}
         >
@@ -84,42 +80,42 @@ export function HomeScreen() {
       </View>
       <View style={[ui.card, ui.hero]}>
         <Text style={[ui.eyebrow, ui.inverse]}>
-          WELCOME, {user?.name.toUpperCase()}
+          {t('WELCOME, {name}', { name: user?.name.toUpperCase() || '' })}
         </Text>
         <Heading
           inverse
           title={welcome}
-          subtitle="Find your way to sacred moments and everyday essentials."
+          subtitle={t('Find your way to sacred moments and everyday essentials.')}
         />
         <View style={ui.row}>
           <Compass color={palette.onHero} size={39} strokeWidth={1.2} />
           <Text style={[ui.body, ui.grow, ui.inverse]}>
-            A companion for your pilgrimage.
+            {t('A companion for your pilgrimage.')}
           </Text>
         </View>
       </View>
       <Tile
         icon={Compass}
-        title="Search places & services"
-        description="Food, stays, temples and more"
+        title={t('Search places & services')}
+        description={t('Food, stays, temples and more')}
         onPress={() => nav.navigate('Main', { screen: 'Explore' })}
       />
       <Tile
         icon={Compass}
-        title="Plan your pilgrimage"
-        description="Arrival, transport, stay, food & places — bring your journey together."
+        title={t('Plan your pilgrimage')}
+        description={t('Arrival, transport, stay, food & places — bring your journey together.')}
         onPress={() => nav.navigate('Journey')}
       />
       <View style={ui.row}>
-        <Text style={[ui.heading, ui.grow]}>What do you need?</Text>
+        <Text style={[ui.heading, ui.grow]}>{t('What do you need?')}</Text>
         <ArrowRight color={palette.orange} />
       </View>
       <View style={ui.wrap}>
         {[
-          { title: 'Food', category: 'restaurants', icon: Utensils },
-          { title: 'Stay', category: 'hotels', icon: BedDouble },
-          { title: 'Parking', category: 'parking', icon: ParkingCircle },
-          { title: 'Bus routes', category: 'bus/routes', icon: Bus },
+          { title: t('Food'), category: 'restaurants', icon: Utensils },
+          { title: t('Stay'), category: 'hotels', icon: BedDouble },
+          { title: t('Parking'), category: 'parking', icon: ParkingCircle },
+          { title: t('Bus routes'), category: 'bus/routes', icon: Bus },
         ].map(item => (
           <Pressable
             key={item.title}
@@ -141,7 +137,7 @@ export function HomeScreen() {
         <View style={ui.grow}>
           <Button
             quiet
-            title="Find an auto"
+            title={t('Find an auto')}
             onPress={() => nav.navigate('Ride')}
           />
         </View>
@@ -149,22 +145,22 @@ export function HomeScreen() {
       </View>
       <Tile
         icon={Bookmark}
-        title="Your saved places"
-        description="Keep the places you want to come back to."
+        title={t('Your saved places')}
+        description={t('Keep the places you want to come back to.')}
         onPress={() => nav.navigate('Account', { section: 'saved' })}
       />
-      <Text style={ui.heading}>Around the Kumbh</Text>
+      <Text style={ui.heading}>{t('Around the Kumbh')}</Text>
       <Message text={message} />
       {updates.length
         ? updates.map(update => (
             <View key={update.id} style={ui.card}>
-              <Text style={ui.eyebrow}>LATEST UPDATE</Text>
+              <Text style={ui.eyebrow}>{t('LATEST UPDATE')}</Text>
               <Text style={ui.heading}>{update.title}</Text>
               <Text style={ui.body}>{update.description}</Text>
             </View>
           ))
         : !message && (
-            <Text style={ui.body}>Published updates will appear here.</Text>
+            <Text style={ui.body}>{t('Published updates will appear here.')}</Text>
           )}
     </Page>
   );

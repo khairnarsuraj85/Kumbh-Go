@@ -16,3 +16,16 @@ export async function estimateFare(pickup: Coordinates, destination: Coordinates
     body: JSON.stringify({pickup, destination}),
   });
 }
+
+export function requestRide(pickup: Coordinates, destination: Coordinates) {
+  return request<{ id: string; status: string }>('/rickshaw/requests', {
+    method: 'POST',
+    body: JSON.stringify({ pickup, destination }),
+  });
+}
+
+export function getRideRequest(id: string) {
+  return request<{ status: string }>(
+    `/rickshaw/requests/${encodeURIComponent(id)}`,
+  );
+}

@@ -17,6 +17,7 @@ import { ProfileScreen } from '../features/profile/screens/ProfileScreen';
 import { PartnerTabParamList } from './navigation-types';
 import { useKit } from '../shared/components/Kit';
 import { fonts } from '../core/theme/theme';
+import { useLanguage } from '../core/i18n/LanguageProvider';
 const Tabs = createBottomTabNavigator<PartnerTabParamList>();
 const icons = {
   Dashboard: Home,
@@ -35,12 +36,14 @@ const tabIcons = Object.fromEntries(
 );
 export function PartnerTabs() {
   const { palette } = useKit();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   return (
     <Tabs.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
+        tabBarLabel: t(route.name),
         tabBarActiveTintColor: palette.orange,
         tabBarInactiveTintColor: palette.muted,
         tabBarHideOnKeyboard: true,
@@ -58,19 +61,19 @@ export function PartnerTabs() {
       <Tabs.Screen
         name="Dashboard"
         component={DashboardScreen}
-        options={{ tabBarLabel: 'Home' }}
+        options={{ tabBarLabel: t('Home') }}
       />
       <Tabs.Screen name="Bookings" component={BookingsScreen} />
       <Tabs.Screen name="Services" component={ServicesScreen} />
       <Tabs.Screen
         name="Notifications"
         component={NotificationsScreen}
-        options={{ tabBarLabel: 'Updates' }}
+        options={{ tabBarLabel: t('Updates') }}
       />
       <Tabs.Screen
         name="Profile"
         component={ProfileScreen}
-        options={{ tabBarLabel: 'Account' }}
+        options={{ tabBarLabel: t('Account') }}
       />
     </Tabs.Navigator>
   );

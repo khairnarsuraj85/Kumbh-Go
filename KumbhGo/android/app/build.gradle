@@ -58,6 +58,14 @@ react {
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
 def enableProguardInReleaseBuilds = false
+def releaseStorePath = System.getenv("KUMBHGO_ANDROID_KEYSTORE_PATH")
+def releaseStorePassword = System.getenv("KUMBHGO_ANDROID_KEYSTORE_PASSWORD")
+def releaseKeyAlias = System.getenv("KUMBHGO_ANDROID_KEY_ALIAS")
+def releaseKeyPassword = System.getenv("KUMBHGO_ANDROID_KEY_PASSWORD")
+def releaseStoreFile = releaseStorePath ? new File(releaseStorePath) : null
+if (releaseStoreFile && !releaseStoreFile.isAbsolute()) {
+    releaseStoreFile = new File(rootProject.projectDir.parentFile, releaseStorePath)
+}
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -92,18 +100,49 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (releaseStoreFile) storeFile releaseStoreFile
+            storePassword releaseStorePassword ?: ""
+            keyAlias releaseKeyAlias ?: ""
+            keyPassword releaseKeyPassword ?: ""
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            manifestPlaceholders = [usesCleartextTraffic: "true"]
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
+            manifestPlaceholders = [usesCleartextTraffic: "false"]
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+def validateReleaseConfiguration = tasks.register("validateReleaseConfiguration") {
+    doLast {
+        def missing = []
+        if (!releaseStorePath) missing << "KUMBHGO_ANDROID_KEYSTORE_PATH"
+        if (!releaseStorePassword) missing << "KUMBHGO_ANDROID_KEYSTORE_PASSWORD"
+        if (!releaseKeyAlias) missing << "KUMBHGO_ANDROID_KEY_ALIAS"
+        if (!releaseKeyPassword) missing << "KUMBHGO_ANDROID_KEY_PASSWORD"
+        if (missing) {
+            throw new GradleException("Android release signing is not configured. Set: " + missing.join(", "))
+        }
+        if (!releaseStoreFile?.isFile()) {
+            throw new GradleException("KUMBHGO_ANDROID_KEYSTORE_PATH must point to an existing keystore file.")
+        }
+        exec {
+            commandLine "node", file("$rootDir/../scripts/validate-release-config.cjs").absolutePath
+        }
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name.toLowerCase().contains("release") && task.name != "validateReleaseConfiguration") {
+        task.dependsOn(validateReleaseConfiguration)
     }
 }
 

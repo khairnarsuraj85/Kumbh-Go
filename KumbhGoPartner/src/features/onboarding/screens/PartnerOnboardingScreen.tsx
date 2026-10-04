@@ -9,6 +9,7 @@ import { useWorkspace } from '../../../app/providers/PartnerWorkspaceProvider';
 import { useSession } from '../../../app/providers/SessionProvider';
 import { request } from '../../../core/api/api-client';
 import { API_BASE_URL } from '../../../core/config/env';
+import { useLanguage } from '../../../core/i18n/LanguageProvider';
 import { Partner, PartnerType } from '../types/partner';
 import {
   Page,
@@ -21,6 +22,7 @@ import {
 } from '../../../shared/components/Kit';
 export function PartnerOnboardingScreen() {
   const { palette, ui } = useKit();
+  const { t } = useLanguage();
 
   const { profile, catalog, update, refresh } = useWorkspace();
   const { user, signOut } = useSession();
@@ -157,7 +159,7 @@ export function PartnerOnboardingScreen() {
       <Page>
         <View style={ui.row}>
           <FileCheck2 color={palette.orange} />
-          <Text style={ui.eyebrow}>KUMBHGO PARTNER</Text>
+          <Text style={ui.eyebrow}>{t('KUMBHGO PARTNER')}</Text>
         </View>
         <Heading
           title={
@@ -168,31 +170,33 @@ export function PartnerOnboardingScreen() {
           subtitle="We’ll keep your status here up to date."
         />
         <View style={ui.card}>
-          <Text style={ui.eyebrow}>VERIFICATION</Text>
+          <Text style={ui.eyebrow}>{t('VERIFICATION')}</Text>
           <Text style={ui.heading}>
-            {profile.verification_status.replace(/_/g, ' ')}
+            {t(profile.verification_status.replace(/_/g, ' '))}
           </Text>
           {!!profile.review_note && (
             <Text style={ui.body}>{profile.review_note}</Text>
           )}
         </View>
         <View style={ui.card}>
-          <Text style={ui.eyebrow}>{sub.status.replace(/_/g, ' ')}</Text>
+          <Text style={ui.eyebrow}>{t(sub.status.replace(/_/g, ' '))}</Text>
           <Text style={ui.heading}>
             ₹{sub.plan.monthly_price_minor / 100} / month
           </Text>
           <Text style={ui.body}>
-            {sub.plan.trial_days} days free after approval.{' '}
+            {sub.plan.trial_days}{t(' days free after approval. ')}
             {sub.valid_until
-              ? 'Access until ' +
+              ? t('Access until ') +
                 new Date(sub.valid_until).toLocaleDateString() +
                 '.'
               : ''}
           </Text>
           <Text style={ui.body}>
-            {sub.status === 'NOT_STARTED'
-              ? 'Your trial starts when verification is approved.'
-              : 'Contact your KumbhGo administrator to confirm billing or reactivate your membership.'}
+            {t(
+              sub.status === 'NOT_STARTED'
+                ? 'Your trial starts when verification is approved.'
+                : 'Contact your KumbhGo administrator to confirm billing or reactivate your membership.',
+            )}
           </Text>
         </View>
         <Button
@@ -218,7 +222,7 @@ export function PartnerOnboardingScreen() {
   return (
     <Page back={step > 0 ? () => setStep(step - 1) : undefined}>
       <Heading
-        eyebrow={'PARTNER SETUP · ' + (step + 1) + ' / 4'}
+        eyebrow={t('PARTNER SETUP') + ' · ' + (step + 1) + ' / 4'}
         title={
           [
             'Your service',
@@ -329,7 +333,7 @@ export function PartnerOnboardingScreen() {
               <View key={doc.key} style={ui.card}>
                 <View style={ui.row}>
                   {uploaded && <CheckCircle2 color={palette.green} />}
-                  <Text style={[ui.heading, ui.grow]}>{doc.label}</Text>
+                  <Text style={[ui.heading, ui.grow]}>{t(doc.label)}</Text>
                 </View>
                 <Button
                   quiet
@@ -341,9 +345,11 @@ export function PartnerOnboardingScreen() {
             );
           })}
           <Text style={ui.body}>
-            After approval, your {catalog.plan.trial_days}-day trial starts.
-            Then ₹{catalog.plan.monthly_price_minor / 100}/month. Uploading
-            documents does not charge you.
+            {t('After approval, your ')}
+            {catalog.plan.trial_days}
+            {t('-day trial starts. Then ')}₹
+            {catalog.plan.monthly_price_minor / 100}
+            {t('/month. Uploading documents does not charge you.')}
           </Text>
         </>
       )}

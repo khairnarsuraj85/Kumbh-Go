@@ -7,12 +7,15 @@ import {
   SafeAreaProvider,
 } from 'react-native-safe-area-context';
 import { AppShell } from './src/navigation/AppShell';
+import { LanguageProvider } from './src/app/providers/LanguageProvider';
 
 function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <ThemeProvider>
-        <AppShell />
+        <LanguageProvider>
+          <AppShell />
+        </LanguageProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
