@@ -64,18 +64,22 @@ Business app for partners such as restaurant owners, hotels, parking operators, 
 The API contract is documented in:
 
 - [docs/api.md](docs/api.md)
+- [Project feature map](docs/FEATURE_MAP.md)
+- [Current API, data and authorization map](docs/API_MAP.md)
+- [Audit findings and fix report](docs/BUG_REPORT.md)
+- [Android install commands and smoke-test checklist](docs/ANDROID_SMOKE_TEST.md)
 - [docs/architecture.md](docs/architecture.md)
 - [docs/frontend-integration.md](docs/frontend-integration.md)
 
-## Azure readiness and monitoring
+## Google Cloud readiness and monitoring
 
-- Azure configuration notes: [docs/azure.md](docs/azure.md)
+- Google Cloud configuration notes: [docs/GOOGLE_CLOUD_SETUP.md](docs/GOOGLE_CLOUD_SETUP.md)
 - Sentry setup instructions: [docs/sentry.md](docs/sentry.md)
 
 ## Notes
 
 - No production deployment is performed from this repository automatically.
-- Secrets such as JWT keys, database credentials, Azure credentials and Sentry DSNs must remain in environment variables or secure CI secrets.
+- Secrets such as JWT keys, database credentials and Sentry DSNs must remain in Secret Manager or secure CI secrets.
 - The current repo is set up as a clean consolidated foundation for the next iteration of app integration and deployment.
 
 ## Native mobile implementation
@@ -83,3 +87,5 @@ The API contract is documented in:
 See [KumbhGo delivery and run instructions](docs/KUMBHGO_DELIVERY.md) for both React Native CLI apps, physical Android USB setup, the partner verification/subscription API, journey drafts, tests, monitoring and explicit remaining limitations.
 
 The [KumbhGO-UI refresh report](docs/KUMBHGO_UI.md) covers the supplied logo, orange/gold branding, Plus Jakarta Sans, persisted light/dark/system themes, Android safe areas and dependency compatibility.
+
+The [mobile design system](docs/UI_DESIGN_SYSTEM.md) documents the synchronized visitor/partner tokens, shared controls, status treatments, and screen coverage from the current UI modernization.

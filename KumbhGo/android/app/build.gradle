@@ -58,6 +58,12 @@ react {
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
 def enableProguardInReleaseBuilds = false
+def googleMapsProperties = new Properties()
+def googleMapsPropertiesFile = rootProject.file("google-maps.local.properties")
+if (googleMapsPropertiesFile.exists()) {
+    googleMapsPropertiesFile.withInputStream { googleMapsProperties.load(it) }
+}
+def googleMapsApiKey = googleMapsProperties.getProperty("KUMBHGO_GOOGLE_MAPS_ANDROID_KEY", "").trim()
 def releaseStorePath = System.getenv("KUMBHGO_ANDROID_KEYSTORE_PATH")
 def releaseStorePassword = System.getenv("KUMBHGO_ANDROID_KEYSTORE_PASSWORD")
 def releaseKeyAlias = System.getenv("KUMBHGO_ANDROID_KEY_ALIAS")
@@ -92,6 +98,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        manifestPlaceholders["googleMapsApiKey"] = googleMapsApiKey
+        buildConfigField "boolean", "GOOGLE_MAPS_CONFIGURED", (!googleMapsApiKey.isEmpty()).toString()
     }
     signingConfigs {
         debug {
@@ -124,6 +132,7 @@ android {
 def validateReleaseConfiguration = tasks.register("validateReleaseConfiguration") {
     doLast {
         def missing = []
+        if (!googleMapsApiKey) missing << "KUMBHGO_GOOGLE_MAPS_ANDROID_KEY (run npm run configure:maps)"
         if (!releaseStorePath) missing << "KUMBHGO_ANDROID_KEYSTORE_PATH"
         if (!releaseStorePassword) missing << "KUMBHGO_ANDROID_KEYSTORE_PASSWORD"
         if (!releaseKeyAlias) missing << "KUMBHGO_ANDROID_KEY_ALIAS"

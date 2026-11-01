@@ -14,7 +14,7 @@ Copy-Item .env.example .env
 python -m flask --app run db upgrade
 python run.py
 ```
-Generate distinct random SECRET_KEY and JWT_SECRET_KEY values in the ignored .env. Local SQLite is supported; deployments require PostgreSQL, Redis and Azure storage per the existing production guards.
+Generate distinct random SECRET_KEY and JWT_SECRET_KEY values in the ignored .env. Local SQLite is supported; deployments require PostgreSQL, Redis and private Google Cloud Storage per the existing production guards.
 Optional development-only catalog: `python -m flask --app run seed-demo`. All seeded records are explicitly demo data.
 
 ## Start either mobile app
@@ -51,7 +51,7 @@ $env:APP_ENV = 'production'
 $env:SENTRY_DSN = ''
 npm run configure
 ```
-Only public URL, DSN, release and environment values enter the app bundle. Never put database, JWT, Azure, billing or Sentry upload tokens in mobile configuration. The configure command reads process variables; it does not automatically read .env.
+Only public URL, DSN, release and environment values enter the app bundle. Never put database, JWT, Google Cloud service credentials, billing or Sentry upload tokens in mobile configuration. The configure command reads process variables; it does not automatically read .env.
 
 For iOS, install pods and build on macOS. iOS was not built on this Windows host.
 
@@ -61,7 +61,7 @@ Welcome, language selection, password registration/login and provider-backed OTP
 
 Journey drafts collect arrival, transport, stay, food and places. The API persists only choices; saving does not create reservations, calculate packages, optimize routes, guarantee availability or take payments.
 
-Ghat Map adapts the source branch Leaflet/WebView map with an OpenStreetMap tile default and a configurable KUMBHGO_MAP_TILE_URL. The published-place list and external directions remain available when tiles fail. Pickup and business-location buttons request native location permission; manual coordinate entry remains available if permission is declined. Booking times use the native date/time picker. Source-branch Noto Serif and Plus Jakarta Sans fonts are bundled with their licenses. English is the primary interface; language choice persists and the home greeting supports Hindi and Marathi. Complete translated screen copy is remaining UX work.
+Ghat Map now uses native Google Maps in the visitor app; see [GOOGLE_MAPS_SETUP.md](GOOGLE_MAPS_SETUP.md) for SDK keys and native rebuild steps. The published-place list and external Google Maps directions remain available when the in-app map is unavailable. Pickup and business-location buttons request native location permission; manual coordinate entry remains available if permission is declined. Booking times use the native date/time picker. Source-branch Noto Serif and Plus Jakarta Sans fonts are bundled with their licenses. English is the primary interface; language choice persists and the home greeting supports Hindi and Marathi. Complete translated screen copy is remaining UX work.
 
 ## Partner app
 
@@ -73,7 +73,7 @@ The reviewer uses authenticated admin endpoints:
 - POST /api/v1/admin/partners/{id}/verification with status and note
 - POST /api/v1/admin/partners/{id}/subscription with status and confirmed external billing_reference
 
-Verification transitions are enforced. Approval starts a single 10-day trial; reapproval does not restart it. Billing references are recorded once so retries cannot extend membership twice. One plan is ₹499/month (49900 INR minor units). The server computes expiry and gates operational endpoints and publication. Cancellation ends access immediately. Billing activation is an explicitly manual administrator operation, not an integrated payment checkout.
+Verification transitions are enforced. Approval starts a single 10-day trial; reapproval does not restart it. The current partner subscription flow uses Google Play/App Store billing with server-side purchase verification; Razorpay is reserved for restaurant orders. Store products, credentials, notifications, and the subscription/payment migrations must be configured before live billing. See [PAYMENTS_SETUP.md](PAYMENTS_SETUP.md). This delivery document describes the original app implementation; [FEATURE_MAP.md](FEATURE_MAP.md) and [VERIFICATION.md](VERIFICATION.md) are the current integration status.
 
 Approved HOTEL/RESTAURANT/PARKING profiles publish listings and manage rooms, daily inventory, menus or parking availability. Auto partners update their current coordinates/availability and process ride transitions. CAB/OTHER manage service information and manual requests; BUS manages published route/schedule text. Partner bookings show the customer's request message and dates, and support confirmation, decline, completion and cancellation with refresh/retry. Cab dispatch, bus ticketing and live tracking are not implemented.
 
@@ -83,7 +83,7 @@ Legacy accounts without a PartnerProfile retain their existing approved-business
 
 Sentry initializes in all three projects when configured. Event allowlists remove requests, users, breadcrumbs, local variables and exception messages. Mobile native crash capture, replay and performance tracing are disabled because JavaScript beforeSend cannot scrub native events. Native crash reporting requires native privacy filters before enabling.
 
-Azure private document storage, Twilio Verify and routing adapters remain. Live tests require provisioned service credentials. Native FCM/APNs push registration is still outstanding; in-app notifications work and the legacy Expo push adapter is preserved for existing clients. No production deployment, automatic payment integration or live credentials are invented.
+Google Cloud private document storage, Twilio Verify and routing adapters are prepared. Live tests require provisioned service credentials. Native FCM/APNs push registration is still outstanding; in-app notifications work and the legacy Expo push adapter is preserved for existing clients. No production deployment or live credentials are invented.
 
 ## Verification
 

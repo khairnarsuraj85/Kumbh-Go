@@ -1,0 +1,3 @@
+// Generated key overrides are local and excluded from Git.
+KUMBHGO_GOOGLE_MAPS_IOS_KEY =
+#include? "GoogleMaps.local.xcconfig"

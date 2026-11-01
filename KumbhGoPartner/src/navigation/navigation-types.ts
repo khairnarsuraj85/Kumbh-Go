@@ -4,4 +4,7 @@ export type PartnerTabParamList = {
   Services: undefined;
   Notifications: undefined;
   Profile: undefined;
+  Documents: undefined;
+  Orders: undefined;
+  Reservations: undefined;
 };

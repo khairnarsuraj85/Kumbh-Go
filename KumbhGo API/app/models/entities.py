@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -58,12 +58,18 @@ class Restaurant(TimestampMixin, db.Model):
     food_type = db.Column(db.String(30), default="vegetarian")
     pure_veg = db.Column(db.Boolean, default=False)
     address = db.Column(db.String(255), nullable=False)
+    area = db.Column(db.String(120))
+    city = db.Column(db.String(120))
+    pincode = db.Column(db.String(20))
     latitude = db.Column(db.Float, nullable=False)
     longitude = db.Column(db.Float, nullable=False)
     phone = db.Column(db.String(20))
     opening_hours = db.Column(db.JSON, default=dict)
+    cuisines = db.Column(db.JSON, default=list, nullable=True)
+    seating_capacity = db.Column(db.Integer)
     price_range = db.Column(db.Integer)
     images = db.Column(db.JSON, default=list)
+    is_open = db.Column(db.Boolean, default=True, nullable=False)
     is_active = db.Column(db.Boolean, default=True)
 
     def public(self):
@@ -81,6 +87,13 @@ class Hotel(TimestampMixin, db.Model):
     description = db.Column(db.Text)
     hotel_type = db.Column(db.String(30), default="hotel")
     address = db.Column(db.String(255), nullable=False)
+    area = db.Column(db.String(120))
+    city = db.Column(db.String(120))
+    pincode = db.Column(db.String(20))
+    phone = db.Column(db.String(20))
+    check_in = db.Column(db.String(20))
+    check_out = db.Column(db.String(20))
+    amenities = db.Column(db.JSON, default=list, nullable=True)
     latitude = db.Column(db.Float, nullable=False)
     longitude = db.Column(db.Float, nullable=False)
     price_range = db.Column(db.Integer)
@@ -108,10 +121,37 @@ class Parking(TimestampMixin, db.Model):
     available_car_spaces = db.Column(db.Integer)
     available_bike_spaces = db.Column(db.Integer)
     price = db.Column(db.Integer)
+    facility_type = db.Column(db.String(30), default="OTHER")
+    description = db.Column(db.Text)
+    area = db.Column(db.String(120))
+    city = db.Column(db.String(120))
+    pincode = db.Column(db.String(20))
+    phone = db.Column(db.String(20))
+    contact_person = db.Column(db.String(120))
+    vehicle_capacities = db.Column(db.JSON, default=dict)
+    available_by_vehicle = db.Column(db.JSON, default=dict)
+    pricing = db.Column(db.JSON, default=dict)
+    photos = db.Column(db.JSON, default=list)
     opening_hours = db.Column(db.JSON, default=dict)
     status = db.Column(db.String(30), default="unknown")
 
     def public(self):
+        data = {
+            column.name: getattr(self, column.name)
+            for column in self.__table__.columns
+            if column.name not in {"updated_at", "contact_person"}
+        }
+        updated = self.availability_at
+        if updated and updated.tzinfo is None:
+            updated = updated.replace(tzinfo=timezone.utc)
+        if not updated or updated <= utc_now() - timedelta(minutes=15):
+            data["status"] = "unknown"
+            data["available_car_spaces"] = None
+            data["available_bike_spaces"] = None
+            data["available_by_vehicle"] = None
+        return data
+
+    def management_public(self):
         return {
             column.name: getattr(self, column.name)
             for column in self.__table__.columns
@@ -274,6 +314,8 @@ class Booking(TimestampMixin, db.Model):
         elif self.service_type == "parking":
             parking = db.session.get(Parking, self.service_id)
             data["name"] = parking.name if parking else "Parking booking"
+        elif self.service_type == "tour_guide":
+            data["name"] = (self.booking_metadata or {}).get("tour_title", "Guide inquiry")
         else:
             data["name"] = "Rickshaw ride"
         for key, value in data.items():

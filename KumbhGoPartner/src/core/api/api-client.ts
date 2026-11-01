@@ -1,6 +1,7 @@
 import * as Keychain from 'react-native-keychain';
 import { API_BASE_URL, API_PREFIX, REQUEST_TIMEOUT_MS } from '../config/env';
 import { ApiEnvelope } from '../types/api';
+import { capturePartnerFailure } from '../monitoring';
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
@@ -168,7 +169,12 @@ export async function request<T>(
     }
     return body;
   } catch (error) {
-    if (error instanceof ApiError) throw error;
+    if (error instanceof ApiError) {
+      if (error.status === 0 || error.status >= 500)
+        capturePartnerFailure('partner', 'api_request', error);
+      throw error;
+    }
+    capturePartnerFailure('partner', 'api_transport', error);
     throw new ApiError(
       error instanceof Error && error.name === 'AbortError'
         ? 'Connection timed out. Please retry.'

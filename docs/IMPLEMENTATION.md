@@ -99,7 +99,7 @@ docker compose exec api python -m flask --app run seed-demo
 The API applies migrations before Gunicorn starts; PostgreSQL and Redis have
 health checks. Uploads persist in a named development volume. Only the API port
 is published, bound to localhost. This Compose configuration is development,
-not an Azure deployment.
+not a live cloud deployment.
 
 ## Accounts and roles
 
@@ -125,29 +125,27 @@ Set `APP_ENV=production`. Startup rejects development secrets, SQLite,
 in-memory rate limiting, wildcard/non-HTTPS CORS, mock OTP, and local upload
 storage. Required: independent random SECRET_KEY and JWT_SECRET_KEY of at least
 32 characters, PostgreSQL DATABASE_URL, Redis RATELIMIT_STORAGE_URI, explicit
-HTTPS CORS_ORIGINS, Azure private blob storage configuration.
+HTTPS CORS_ORIGINS, and private Google Cloud Storage configuration.
 
 - SMS: `OTP_ENABLED=true`, `OTP_PROVIDER=twilio`, TWILIO_ACCOUNT_SID,
   TWILIO_AUTH_TOKEN, TWILIO_VERIFY_SERVICE_SID. Twilio Verify handles delivery;
   local challenges enforce five-minute expiry, five attempts, and one use.
   Development mock requires both OTP_ENABLED=true and OTP_PROVIDER=mock.
-- Uploads: STORAGE_PROVIDER=azure; use AZURE_STORAGE_ACCOUNT_URL plus managed
-  identity, or AZURE_STORAGE_CONNECTION_STRING; AZURE_STORAGE_CONTAINER must
-  already exist and be private. Give the server access to that container.
+- Uploads: set `STORAGE_PROVIDER=gcs` and `GOOGLE_CLOUD_STORAGE_BUCKET` to an
+  existing private bucket. Give the Cloud Run service account object access
+  through IAM; do not ship a service-account key with the application.
   Photos are validated and re-encoded without EXIF; PDF documents are sanitized,
   stored privately, and returned only to the owner or an administrator.
 - Routing: ROUTING_URL points to an OSRM-compatible service. Without it, the
   response explicitly says straight_line_estimate. FARE_BASE and FARE_PER_KM are
   estimates, not officially approved fares.
-- Push: register Expo tokens using PUT /notifications/device. Set
-  EXPO_ACCESS_TOKEN, enable enhanced push security for the Expo project, and
-  run `flask --app run deliver-notifications` from a scheduled worker.
-  Booking notifications persist in the inbox even without push delivery.
-  Provider acceptance is not proof the device received the notification.
-  Device enrollment/removal is available from the native Notifications screen.
-  Configure EXPO_PUBLIC_EAS_PROJECT_ID and the EAS project's FCM/APNs
-  credentials; Expo Go does not support remote push on Android.
-  Provider receipt polling remains follow-up work.
+- Push: the backend accepts Expo tokens using `PUT/DELETE /notifications/device`
+  and can deliver queued records with `flask --app run deliver-notifications`.
+  Neither React Native app currently requests push permission or registers,
+  refreshes, or removes a device token. Until that mobile integration and its
+  provider configuration are added, notifications work only in the in-app
+  inbox. Live delivery also requires `EXPO_ACCESS_TOKEN` and delivery-worker
+  scheduling; provider acceptance is not proof that a device received a push.
 
 Do not put any server credential in an EXPO_PUBLIC variable.
 
@@ -165,15 +163,11 @@ background tracking, automatic dispatch, or guaranteed arrival is claimed.
 Parking operator readings expire after 15 minutes; live bus state needs a source
 and a reading less than five minutes old. Crowd sensors are not connected.
 
-Maps use Leaflet and an operator-configured OSM-derived raster endpoint
-(EXPO_PUBLIC_MAP_TILE_URL). The community tile server rejected requests in this
-environment, so it is not silently used as a production default. Until a
-licensed/self-hosted endpoint is configured, the app shows the place list and
-external Directions without broken map imagery. Retain required provider
-attribution and verify its usage policy before deployment. Requests preserve
-web origin referrers and identify the native app; no offline tile download or
-prefetch is implemented. For OSM community tiles, follow the
-[OSMF tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+The visitor Ghat Map now uses native Google Maps on Android and iOS. Configure
+separate restricted Maps SDK client keys and rebuild the native app using
+[GOOGLE_MAPS_SETUP.md](GOOGLE_MAPS_SETUP.md). Published places and external
+Google Maps directions remain available without an enabled in-app map. The
+map does not request current-location permission or add offline tile caching.
 
 ## Verification commands
 

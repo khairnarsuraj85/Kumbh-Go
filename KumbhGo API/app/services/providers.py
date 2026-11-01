@@ -31,53 +31,70 @@ def twilio(action, phone, code=None):
         raise ServiceUnavailable("SMS provider is temporarily unavailable") from None
 
 
-def blob_container():
-    from azure.storage.blob import BlobServiceClient
-    from azure.identity import DefaultAzureCredential
+def gcs_bucket():
+    """Use Application Default Credentials from the Cloud Run service identity."""
+    from google.cloud import storage
 
-    cfg = current_app.config
-    if cfg.get("AZURE_STORAGE_CONNECTION_STRING"):
-        client = BlobServiceClient.from_connection_string(
-            cfg["AZURE_STORAGE_CONNECTION_STRING"]
-        )
-    else:
-        client = BlobServiceClient(
-            account_url=cfg["AZURE_STORAGE_ACCOUNT_URL"],
-            credential=DefaultAzureCredential(),
-        )
-    return client.get_container_client(cfg["AZURE_STORAGE_CONTAINER"])
+    return storage.Client().bucket(current_app.config["GOOGLE_CLOUD_STORAGE_BUCKET"])
 
 
 def store_file(key, content, mime):
-    if current_app.config["STORAGE_PROVIDER"] == "azure":
-        from azure.storage.blob import ContentSettings
-
+    provider = str(current_app.config["STORAGE_PROVIDER"]).strip().lower()
+    if provider == "gcs":
         try:
-            blob_container().upload_blob(
-                key,
+            # The precondition prevents an accidental overwrite if a key collides.
+            gcs_bucket().blob(key).upload_from_string(
                 content,
-                overwrite=False,
-                content_settings=ContentSettings(content_type=mime),
+                content_type=mime,
+                if_generation_match=0,
             )
         except Exception:
             raise ServiceUnavailable(
                 "Upload storage is temporarily unavailable"
             ) from None
-    else:
+        return
+    if provider == "local":
         root = Path(current_app.config["UPLOAD_DIRECTORY"])
         root.mkdir(parents=True, exist_ok=True)
         (root / key).write_bytes(content)
+        return
+    raise ServiceUnavailable("Upload storage provider is not configured")
 
 
 def read_file(key):
-    if current_app.config["STORAGE_PROVIDER"] == "azure":
+    provider = str(current_app.config["STORAGE_PROVIDER"]).strip().lower()
+    if provider == "gcs":
         try:
-            return blob_container().download_blob(key).readall()
+            return gcs_bucket().blob(key).download_as_bytes()
         except Exception:
             raise ServiceUnavailable(
                 "Upload storage is temporarily unavailable"
             ) from None
-    return (Path(current_app.config["UPLOAD_DIRECTORY"]) / key).read_bytes()
+    if provider == "local":
+        return (Path(current_app.config["UPLOAD_DIRECTORY"]) / key).read_bytes()
+    raise ServiceUnavailable("Upload storage provider is not configured")
+
+
+def delete_file(key):
+    provider = str(current_app.config["STORAGE_PROVIDER"]).strip().lower()
+    if provider == "gcs":
+        try:
+            gcs_bucket().blob(key).delete()
+        except Exception:
+            raise ServiceUnavailable(
+                "Upload storage is temporarily unavailable"
+            ) from None
+        return
+    if provider != "local":
+        raise ServiceUnavailable("Upload storage provider is not configured")
+    root = Path(current_app.config["UPLOAD_DIRECTORY"]).resolve()
+    target = (root / key).resolve()
+    if not target.is_relative_to(root):
+        raise ServiceUnavailable("Upload storage is temporarily unavailable")
+    try:
+        target.unlink(missing_ok=True)
+    except OSError:
+        raise ServiceUnavailable("Upload storage is temporarily unavailable") from None
 
 
 def distance_km(lat1, lon1, lat2, lon2):

@@ -34,6 +34,10 @@ def subscription_state(subscription):
 
 def access(profile):
     subscription = PartnerSubscription.query.filter_by(partner_id=profile.id).first()
+    from ..models.partners import StoreSubscriptionPurchase
+    store_purchase = StoreSubscriptionPurchase.query.filter_by(
+        partner_id=profile.id
+    ).order_by(StoreSubscriptionPurchase.expires_at.desc()).first()
     state = subscription_state(subscription)
     verified = profile.verification_status == "APPROVED"
     return {
@@ -49,6 +53,8 @@ def access(profile):
             "trial_started_at": subscription.trial_started_at.isoformat()
             if subscription
             else None,
+            "billing_store": store_purchase.store if store_purchase else None,
+            "store_product_id": store_purchase.product_id if store_purchase else None,
             "plan": plan().public(),
         },
     }

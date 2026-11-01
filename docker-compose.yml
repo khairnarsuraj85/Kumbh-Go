@@ -30,6 +30,7 @@ services:
       RATELIMIT_STORAGE_URI: redis://redis:6379/0
       OTP_ENABLED: 'false'
       STORAGE_PROVIDER: local
+      RUN_DB_MIGRATIONS: 'true'
     ports:
       - '127.0.0.1:5000:5000'
     volumes:

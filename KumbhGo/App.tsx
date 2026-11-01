@@ -8,13 +8,20 @@ import {
 } from 'react-native-safe-area-context';
 import { AppShell } from './src/navigation/AppShell';
 import { LanguageProvider } from './src/app/providers/LanguageProvider';
+import { GoogleMapsConfiguredContext } from './src/core/config/native-map-config';
 
-function App() {
+function App({
+  googleMapsConfigured = false,
+}: {
+  googleMapsConfigured?: boolean;
+}) {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <ThemeProvider>
         <LanguageProvider>
-          <AppShell />
+          <GoogleMapsConfiguredContext.Provider value={googleMapsConfigured}>
+            <AppShell />
+          </GoogleMapsConfiguredContext.Provider>
         </LanguageProvider>
       </ThemeProvider>
     </SafeAreaProvider>

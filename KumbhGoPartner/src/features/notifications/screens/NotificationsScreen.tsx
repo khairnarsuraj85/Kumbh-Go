@@ -1,16 +1,20 @@
-import { useKit } from '../../../shared/components/Kit';
 import { useWorkspace } from '../../../app/providers/PartnerWorkspaceProvider';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
+import {
+  Button,
+  Heading,
+  LoadingState,
+  Message,
+  Page,
+  StatusBadge,
+  useKit,
+} from '../../../shared/components/Kit';
 import {
   listNotifications,
   PartnerNotification,
   markNotificationRead,
 } from '../api/notifications-api';
-import { Screen } from '../../../shared/components/Screen';
-import { ScreenHeader } from '../../../shared/components/ScreenHeader';
-import { StateMessage } from '../../../shared/components/StateMessage';
-import { PrimaryButton } from '../../../shared/components/PrimaryButton';
 import { useLanguage } from '../../../core/i18n/LanguageProvider';
 
 const developmentNotifications: PartnerNotification[] = [
@@ -75,26 +79,26 @@ export function NotificationsScreen() {
     }
   }
   return (
-    <Screen>
-      <ScreenHeader
+    <Page>
+      <Heading
         eyebrow="NOTIFICATIONS"
         title="Keep up with operations"
         subtitle="Booking, admin and service notifications are loaded from the shared API."
       />
       {loading ? (
-        <StateMessage title="Notifications" message="Loading notifications..." />
+        <LoadingState label="Loading notifications…" />
       ) : message ? (
         <>
-          <StateMessage title="Notification status" message={message} />
-          <PrimaryButton title="Retry" onPress={load} />
+          <Message text={message} />
+          <Button title="Retry" onPress={load} />
         </>
       ) : !items.length ? (
         <>
-          <StateMessage
-            title="Notification status"
-            message="No partner notifications are available."
-          />
-          <PrimaryButton title="Refresh notifications" onPress={load} />
+          <View style={ui.card}>
+            <Text style={ui.heading}>{t('Notification status')}</Text>
+            <Text style={ui.body}>{t('No partner notifications are available.')}</Text>
+          </View>
+          <Button title="Refresh notifications" busy={loading} onPress={load} />
         </>
       ) : (
         <>
@@ -105,7 +109,7 @@ export function NotificationsScreen() {
                 {t(item.message ?? 'No message supplied.')}
               </Text>
               {!item.is_read ? (
-                <PrimaryButton
+                <Button
                   title="Mark as read"
                   busy={busyId === item.id}
                   onPress={() => {
@@ -113,13 +117,13 @@ export function NotificationsScreen() {
                   }}
                 />
               ) : (
-                <Text style={ui.eyebrow}>{t('Read')}</Text>
+                <StatusBadge label="Read" tone="success" />
               )}
             </View>
           ))}
-          <PrimaryButton title="Refresh notifications" onPress={load} />
+          <Button title="Refresh notifications" busy={loading} onPress={load} />
         </>
       )}
-    </Screen>
+    </Page>
   );
 }

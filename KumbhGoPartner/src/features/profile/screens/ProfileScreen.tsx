@@ -9,10 +9,15 @@ import {
   Heading,
   Button,
   Message,
+  StatusBadge,
+  statusToneFor,
   useKit,
 } from '../../../shared/components/Kit';
 import { useLanguage } from '../../../core/i18n/LanguageProvider';
-export function ProfileScreen() {
+import { TransportProfileScreen } from '../../transport/screens/TransportProfileScreen';
+import { PartnerSubscriptionCard } from '../../../shared/components/PartnerSubscriptionCard';
+import { PartnerSubscriptionManager } from '../../subscription/PartnerSubscriptionManager';
+function LegacyProfileScreen() {
   const { ui } = useKit();
   const { t } = useLanguage();
 
@@ -32,22 +37,25 @@ export function ProfileScreen() {
               ?.label ?? profile?.partner_type.replace(/_/g, ' ') ?? '',
           )}
         </Text>
-        <Text style={ui.body}>
-          {t('Verification: ')}
-          {t(profile?.verification_status.replace(/_/g, ' ') ?? '')}
-        </Text>
-        <Text style={ui.body}>
-          {t('Membership: ')}
-          {t(profile?.access.subscription.status.replace(/_/g, ' ') ?? '')}
-        </Text>
-        <Text style={ui.body}>
-          ₹{(profile?.access.subscription.plan.monthly_price_minor || 0) / 100}
-          {t('/month')}
-        </Text>
+        <Text style={ui.eyebrow}>{t('VERIFICATION & SUBSCRIPTION')}</Text>
+        <View style={ui.wrap}>
+          {profile?.verification_status ? (
+            <StatusBadge
+              label={profile.verification_status.replace(/_/g, ' ')}
+              tone={statusToneFor(profile.verification_status)}
+            />
+          ) : null}
+        </View>
       </View>
+      {profile?.access.subscription ? (
+        <PartnerSubscriptionCard subscription={profile.access.subscription} />
+      ) : null}
+      <PartnerSubscriptionManager />
       <AppearanceSettings />
       <Message text={message} />
-      {confirm ? (
+      {profile?.access.subscription.billing_store ? (
+        <Text style={ui.caption}>{t('Manage this subscription through the app store controls above.')}</Text>
+      ) : confirm ? (
         <>
           <Text style={ui.body}>
             {t(
@@ -100,5 +108,14 @@ export function ProfileScreen() {
         }}
       />
     </Page>
+  );
+}
+
+export function ProfileScreen() {
+  const { profile } = useWorkspace();
+  return profile?.partner_type === 'AUTO_RICKSHAW' || profile?.partner_type === 'CAB' ? (
+    <TransportProfileScreen />
+  ) : (
+    <LegacyProfileScreen />
   );
 }

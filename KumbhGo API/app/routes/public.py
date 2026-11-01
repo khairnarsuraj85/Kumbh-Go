@@ -13,7 +13,7 @@ from ..models import (
     Place,
     Restaurant,
 )
-from ..models.catalog import MenuItem, Review, Room
+from ..models.catalog import MenuCategory, MenuItem, Review, Room
 from ..models.entities import utc_now
 from ..services.sessions import aware
 from ..services.discovery import discover, filtered_page, page_data, owner_published
@@ -78,9 +78,16 @@ def restaurant_menu(item_id):
         item
         if isinstance(item, tuple)
         else list_response(
-            MenuItem.query.filter_by(restaurant_id=item_id, is_available=True).order_by(
-                MenuItem.name
-            )
+            MenuItem.query.filter(
+                MenuItem.restaurant_id == item_id,
+                MenuItem.is_available.is_(True),
+                MenuItem.category_id.is_(None)
+                | MenuItem.category_id.in_(
+                    db.session.query(MenuCategory.id).filter_by(
+                        restaurant_id=item_id, is_active=True
+                    )
+                ),
+            ).order_by(MenuItem.name)
         )
     )
 
@@ -152,6 +159,7 @@ def parking_availability(item_id):
             "status": item.status if fresh else "unknown",
             "available_car_spaces": item.available_car_spaces if fresh else None,
             "available_bike_spaces": item.available_bike_spaces if fresh else None,
+            "available_by_vehicle": item.available_by_vehicle if fresh else None,
             "updated_at": item.availability_at.isoformat()
             if item.availability_at
             else None,

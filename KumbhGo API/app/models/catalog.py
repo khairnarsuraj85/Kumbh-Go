@@ -21,10 +21,29 @@ class MenuItem(TimestampMixin, PublicMixin, db.Model):
     restaurant_id = db.Column(
         db.String(36), db.ForeignKey("restaurant.id"), nullable=False, index=True
     )
+    category_id = db.Column(db.String(36), db.ForeignKey("menu_category.id"))
     name = db.Column(db.String(160), nullable=False)
     description = db.Column(db.Text)
     price = db.Column(db.Integer, nullable=False)
+    food_type = db.Column(db.String(20), default="OTHER", nullable=False)
+    image = db.Column(db.String(500))
     is_available = db.Column(db.Boolean, default=True, nullable=False)
+
+    def public(self):
+        data = super().public()
+        category = db.session.get(MenuCategory, self.category_id) if self.category_id else None
+        data["category"] = category.name if category and category.is_active else None
+        return data
+
+
+class MenuCategory(TimestampMixin, PublicMixin, db.Model):
+    id = db.Column(db.String(36), primary_key=True, default=uid)
+    restaurant_id = db.Column(
+        db.String(36), db.ForeignKey("restaurant.id"), nullable=False, index=True
+    )
+    name = db.Column(db.String(80), nullable=False)
+    position = db.Column(db.Integer, default=0, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
 
 
 class Review(TimestampMixin, PublicMixin, db.Model):
@@ -46,7 +65,12 @@ class Room(TimestampMixin, PublicMixin, db.Model):
         db.String(36), db.ForeignKey("hotel.id"), nullable=False, index=True
     )
     name = db.Column(db.String(160), nullable=False)
+    description = db.Column(db.Text)
     capacity = db.Column(db.Integer, nullable=False)
+    beds = db.Column(db.Integer, default=1, nullable=True)
+    bed_type = db.Column(db.String(30))
+    amenities = db.Column(db.JSON, default=list, nullable=True)
+    images = db.Column(db.JSON, default=list, nullable=True)
     quantity = db.Column(db.Integer, nullable=False)
     price = db.Column(db.Integer, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)

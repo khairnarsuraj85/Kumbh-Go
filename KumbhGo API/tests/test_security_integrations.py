@@ -4,12 +4,14 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 from pypdf import PdfWriter
+from werkzeug.exceptions import ServiceUnavailable
 from app import create_app
 from app.config import TestingConfig
 from app.extensions import db
-from app.models import User, Parking
+from app.models import Business, User, Parking
 from app.models.entities import utc_now
 from app.models.security import OtpChallenge, AuthSession, Upload
+from app.models.partners import PartnerProfile
 from app.services import providers
 
 PASSWORD = "testing-passphrase-2026"
@@ -180,12 +182,34 @@ def test_production_rejects_env_example_placeholders(key):
         "CORS_ORIGINS": "https://app.example.test",
         "OTP_PROVIDER": "disabled",
         "OTP_ENABLED": False,
-        "STORAGE_PROVIDER": "azure",
-        "AZURE_STORAGE_ACCOUNT_URL": "https://example.blob.core.windows.net",
+        "STORAGE_PROVIDER": "gcs",
+        "GOOGLE_CLOUD_STORAGE_BUCKET": "kumbhgo-private-uploads",
     }
     validate_production(config)
     config[key] = "replace-with-at-least-32-random-characters"
     with pytest.raises(RuntimeError, match=key):
+        validate_production(config)
+
+
+def test_production_accepts_gcs_and_requires_a_bucket():
+    import secrets
+    from app.config import validate_production
+
+    config = {
+        "APP_ENV": "production",
+        "SECRET_KEY": secrets.token_urlsafe(48),
+        "JWT_SECRET_KEY": secrets.token_urlsafe(48),
+        "SQLALCHEMY_DATABASE_URI": "postgresql+psycopg://localhost/example",
+        "RATELIMIT_STORAGE_URI": "redis://localhost",
+        "CORS_ORIGINS": "https://app.example.test",
+        "OTP_PROVIDER": "disabled",
+        "OTP_ENABLED": False,
+        "STORAGE_PROVIDER": "gcs",
+        "GOOGLE_CLOUD_STORAGE_BUCKET": "kumbhgo-private-uploads",
+    }
+    validate_production(config)
+    config["GOOGLE_CLOUD_STORAGE_BUCKET"] = ""
+    with pytest.raises(RuntimeError, match="Google Cloud Storage bucket"):
         validate_production(config)
 
 
@@ -229,6 +253,106 @@ def test_upload_image_persists_and_strips_metadata(client, app, tmp_path):
     assert retrieved.status_code == 200
     assert retrieved.mimetype == "image/jpeg"
     assert Image.open(io.BytesIO(retrieved.data)).size == (8, 8)
+
+
+def test_uploaded_photo_deletion_only_removes_unreferenced_owned_photos(
+    client, app, tmp_path
+):
+    app.config["UPLOAD_DIRECTORY"] = str(tmp_path)
+    owner = register(client, "+919111111121", account_type="business_owner")
+    other = register(client, "+919111111122")
+    content = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(content, format="PNG")
+    uploaded = client.post(
+        "/api/v1/uploads",
+        headers=headers(owner),
+        data={
+            "file": (io.BytesIO(content.getvalue()), "photo.png", "image/png"),
+            "purpose": "photo",
+        },
+    )
+    assert uploaded.status_code == 201, uploaded.json
+    upload_id = uploaded.json["data"]["id"]
+    stored_path = tmp_path / Upload.query.one().storage_key
+    assert (
+        client.delete(
+            f"/api/v1/uploads/{upload_id}", headers=headers(other)
+        ).status_code
+        == 403
+    )
+
+    profile = PartnerProfile(
+        user_id=owner["user"]["id"],
+        partner_type="HOTEL",
+        common={"profile_photo": upload_id},
+        details={},
+    )
+    db.session.add(profile)
+    db.session.commit()
+    assert (
+        client.delete(
+            f"/api/v1/uploads/{upload_id}", headers=headers(owner)
+        ).status_code
+        == 409
+    )
+    assert stored_path.exists()
+
+    profile.common = {}
+    profile.details = {"facility_photos": [f"entrance::/api/v1/uploads/{upload_id}"]}
+    db.session.commit()
+    assert (
+        client.delete(
+            f"/api/v1/uploads/{upload_id}", headers=headers(owner)
+        ).status_code
+        == 409
+    )
+    profile.details = {}
+    db.session.commit()
+    business = Business(
+        owner_id=owner["user"]["id"],
+        business_name="Parking facility",
+        owner_name="Parking operator",
+        phone=owner["user"]["phone"],
+        category="parking",
+        address="Nashik",
+        latitude=20,
+        longitude=73,
+        status="approved",
+    )
+    db.session.add(business)
+    db.session.flush()
+    parking = Parking(
+        business_id=business.id,
+        name="Parking facility",
+        address="Nashik",
+        latitude=20,
+        longitude=73,
+        photos=[
+            {
+                "url": f"/api/v1/uploads/{upload_id}",
+                "category": "entrance",
+                "position": 0,
+            }
+        ],
+    )
+    db.session.add(parking)
+    db.session.commit()
+    assert (
+        client.delete(
+            f"/api/v1/uploads/{upload_id}", headers=headers(owner)
+        ).status_code
+        == 409
+    )
+    parking.photos = []
+    db.session.commit()
+    assert (
+        client.delete(
+            f"/api/v1/uploads/{upload_id}", headers=headers(owner)
+        ).status_code
+        == 200
+    )
+    assert Upload.query.count() == 0
+    assert not stored_path.exists()
 
 
 def test_private_documents_require_owner(client, app, tmp_path):
@@ -298,14 +422,30 @@ def test_twilio_contract_and_timeout(app, monkeypatch):
     assert post.call_args.kwargs["data"]["Code"] == "123456"
 
 
-def test_azure_storage_adapter(app, monkeypatch):
-    app.config["STORAGE_PROVIDER"] = "azure"
-    container = Mock()
-    container.download_blob.return_value.readall.return_value = b"image"
-    monkeypatch.setattr(providers, "blob_container", lambda: container)
+def test_gcs_storage_adapter_uses_private_bucket_and_no_overwrite(app, monkeypatch):
+    app.config.update(
+        STORAGE_PROVIDER=" GCS ",
+        GOOGLE_CLOUD_STORAGE_BUCKET="kumbhgo-private-uploads",
+    )
+    blob = Mock()
+    blob.download_as_bytes.return_value = b"image"
+    bucket = Mock()
+    bucket.blob.return_value = blob
+    monkeypatch.setattr(providers, "gcs_bucket", lambda: bucket)
+
     providers.store_file("generated.jpg", b"image", "image/jpeg")
-    assert container.upload_blob.call_args.kwargs["overwrite"] is False
+    blob.upload_from_string.assert_called_once_with(
+        b"image", content_type="image/jpeg", if_generation_match=0
+    )
     assert providers.read_file("generated.jpg") == b"image"
+    providers.delete_file("generated.jpg")
+    blob.delete.assert_called_once_with()
+
+
+def test_unknown_storage_provider_fails_closed(app):
+    app.config["STORAGE_PROVIDER"] = "typo"
+    with pytest.raises(ServiceUnavailable, match="not configured"):
+        providers.store_file("generated.jpg", b"image", "image/jpeg")
 
 
 def test_routing_and_push_adapters(app, monkeypatch):

@@ -6,7 +6,7 @@ from app.extensions import db
 from app.models import User, Booking
 from app.models.entities import utc_now
 from app.models.partners import PartnerSubscription, JourneyPlan, PartnerProfile
-from app.services.partner_catalog import COMMON_FIELDS, ROLE_DATA
+from app.services.partner_catalog import COMMON_FIELDS, ROLE_DATA, field_definition
 from app.services.monitoring import sanitize_event
 from test_security_integrations import register, headers
 
@@ -22,7 +22,33 @@ def setup(client, role="HOTEL", phone="+919123450001"):
         contact_number=phone,
         email="example@test.invalid",
     )
-    details = {k: "Example" for k, _ in ROLE_DATA[role][2]}
+    details = {}
+    for definition in ROLE_DATA[role][2]:
+        spec = field_definition(definition, role)
+        options = spec.get("options", [])
+        details[spec["key"]] = (
+            []
+            if spec["kind"] == "gallery"
+            else "+919123456789"
+            if spec["kind"] == "phone"
+            else
+            [options[0]]
+            if options and spec["kind"] == "multiselect"
+            else options[0]
+            if options
+            else "Example"
+        )
+    if role == "TOUR_GUIDE":
+        details["years_experience"] = "0"
+    if role == "PARKING":
+        from app.services.partner_catalog import PARKING_VEHICLE_CATEGORIES
+        for category in PARKING_VEHICLE_CATEGORIES:
+            details[f"{category}_capacity"] = "5"
+            details[f"{category}_rate_model"] = "hourly"
+            details[f"{category}_rate_amount"] = "20"
+            details[f"{category}_rate_duration"] = "60"
+        for category in details.get("vehicle_types", []):
+            details[f"{category}_capacity"] = "5"
     r = client.put(
         "/api/v1/partners/me",
         headers=h,
@@ -144,6 +170,31 @@ def test_documents_cannot_be_stolen_or_self_approved(client):
     assert client.get("/api/v1/uploads/" + upload.id, headers=h).status_code == 403
 
 
+def test_parking_onboarding_validates_selected_category_capacity_and_rate(client):
+    h, profile = setup(client, "PARKING", "+919123450018")
+    catalog = client.get("/api/v1/partners/catalog").json["data"]
+    parking = next(role for role in catalog["roles"] if role["type"] == "PARKING")
+    assert parking["label"] == "Parking Facility"
+    assert "car" in parking["settings"]["vehicle_categories"]
+    assert "entrance" in parking["media_categories"]
+
+    details = dict(profile["details"])
+    details.update(
+        vehicle_types=["car"],
+        car_capacity="0",
+        car_rate_model="hourly",
+        car_rate_amount="25",
+    )
+    saved = client.put(
+        "/api/v1/partners/me",
+        headers=h,
+        json={"partner_type": "PARKING", "common": profile["common"], "details": details},
+    )
+    assert saved.status_code == 200, saved.json
+    submitted = client.post("/api/v1/partners/me/submit", headers=h)
+    assert submitted.status_code == 400
+
+
 def test_journeys_are_private_drafts_and_never_book(client):
     one = headers(register(client))
     two = headers(register(client, "+919123450002"))
@@ -240,41 +291,21 @@ def test_partner_type_validation_is_a_client_error(client, bad_role):
     )
 
 
-def test_confirmed_billing_references_cannot_extend_a_subscription_twice(client):
+def test_admin_cannot_manually_activate_a_store_subscription(client):
     h, profile = setup(client)
     documents(client, h, "HOTEL")
     client.post("/api/v1/partners/me/submit", headers=h)
     a = admin(client)
     prefix = "/api/v1/admin/partners/" + profile["id"]
     client.post(prefix + "/verification", headers=a, json={"status": "APPROVED"})
-    for reference in ["receipt-one", "receipt-two"]:
-        assert (
-            client.post(
-                prefix + "/subscription",
-                headers=a,
-                json={"status": "ACTIVE", "billing_reference": reference},
-            ).status_code
-            == 200
-        )
-    end = PartnerSubscription.query.one().valid_until
-    assert (
-        client.post(
-            prefix + "/subscription",
-            headers=a,
-            json={"status": "ACTIVE", "billing_reference": "receipt-one"},
-        ).status_code
-        == 200
+    result = client.post(
+        prefix + "/subscription",
+        headers=a,
+        json={"status": "ACTIVE", "billing_reference": "receipt-one"},
     )
-    assert PartnerSubscription.query.one().valid_until == end
-    client.post("/api/v1/partners/me/subscription/cancel", headers=h)
-    assert (
-        client.post(
-            prefix + "/subscription",
-            headers=a,
-            json={"status": "ACTIVE", "billing_reference": "receipt-one"},
-        ).status_code
-        == 409
-    )
+    assert result.status_code == 409
+    assert "app store" in str(result.json).lower()
+    assert PartnerSubscription.query.one().status == "TRIAL"
 
 
 def test_cab_manual_requests_and_expired_publication(client):

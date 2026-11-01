@@ -65,7 +65,7 @@ export function BookingsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [businessId, developmentPreview]);
+  }, [businessId, developmentPreview, profile?.partner_type]);
 
   useEffect(() => {
     load();
@@ -140,6 +140,14 @@ export function BookingsScreen() {
           <Text style={ui.eyebrow}>
             {t((booking.status ?? 'pending').toUpperCase())}
           </Text>
+          {booking.service_type === 'tour_guide' ? (
+            <>
+              <Text style={ui.heading}>{booking.metadata?.tour_title || booking.name || t('Guide tour inquiry')}</Text>
+              {booking.metadata?.participants ? <Text style={ui.body}>{t('Participants')}: {booking.metadata.participants}</Text> : null}
+              {booking.metadata?.preferred_language ? <Text style={ui.body}>{t('Preferred language')}: {booking.metadata.preferred_language}</Text> : null}
+              <Text style={ui.caption}>{t('This is an inquiry. Confirm the date and details before accepting.')}</Text>
+            </>
+          ) : null}
           {booking.metadata?.message && (
             <Text selectable style={ui.body}>
               {t(booking.metadata.message)}

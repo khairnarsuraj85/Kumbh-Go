@@ -1,5 +1,4 @@
 import React from 'react';
-import { ActivityIndicator } from 'react-native';
 import { useSession } from '../app/providers/SessionProvider';
 import {
   PartnerWorkspaceProvider,
@@ -13,16 +12,14 @@ import {
   Heading,
   Button,
   Message,
-  useKit,
+  LoadingState,
 } from '../shared/components/Kit';
 function Workspace() {
-  const { palette } = useKit();
-
   const { profile, loading, error, refresh } = useWorkspace();
   if (loading)
     return (
       <Page>
-        <ActivityIndicator color={palette.orange} />
+        <LoadingState />
       </Page>
     );
   if (error)
@@ -40,13 +37,11 @@ function Workspace() {
   );
 }
 export function RootNavigation() {
-  const { palette } = useKit();
-
   const { user, ready, error, retry } = useSession();
   if (!ready)
     return (
       <Page>
-        <ActivityIndicator color={palette.orange} />
+        <LoadingState />
       </Page>
     );
   if (error)

@@ -7,6 +7,7 @@ import {
   Bus,
   Car,
   Compass,
+  UserRound,
 } from 'lucide-react-native';
 import { RootNavigation } from '../../../navigation/root-types';
 import { useLanguage } from '../../../app/providers/LanguageProvider';
@@ -28,8 +29,10 @@ export function ServicesScreen() {
           icon: Utensils,
         },
         { title: t('Hotels & stays'), category: 'hotels', icon: BedDouble },
+        { title: t('Tourist guides & experiences'), category: 'guides', icon: UserRound },
         { title: t('Parking'), category: 'parking', icon: ParkingCircle },
         { title: t('Bus routes'), category: 'bus/routes', icon: Bus },
+        { title: t('Bus operator schedules'), category: 'bus/partner-routes', icon: Bus },
         {
           title: t('Places to explore'),
           category: 'places/nearby',

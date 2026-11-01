@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import {
   ApiError,
+  clearSession,
   onSessionExpired,
   restoreSession,
 } from '../../core/api/api-client';
@@ -30,7 +31,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setError('');
     setReady(false);
     try {
-      if (await restoreSession()) setUser((await currentUser()).data);
+      if (await restoreSession()) {
+        const restoredUser = (await currentUser()).data;
+        if (restoredUser.role.toLowerCase() !== 'user') {
+          await clearSession();
+          setUser(null);
+          return;
+        }
+        setUser(restoredUser);
+      }
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) setError(
         e instanceof Error ? e.message : 'Could not restore your session.',

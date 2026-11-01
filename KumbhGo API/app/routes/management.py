@@ -6,10 +6,28 @@ from werkzeug.exceptions import Forbidden, NotFound, BadRequest, Conflict
 from .. import response
 from ..extensions import db
 from ..models import Business, Restaurant, Hotel, Parking, Booking, User
-from ..models.catalog import MenuItem, Room, HotelAvailability, Review, DriverProfile
+from ..models.partners import PartnerProfile
+from ..models.catalog import (
+    MenuCategory,
+    MenuItem,
+    Room,
+    HotelAvailability,
+    Review,
+    DriverProfile,
+)
 from ..models.security import AuditEvent, PushDevice, PushDelivery
 from ..models.entities import utc_now
 from ..schemas.common import payload, model_payload, coordinates, fail
+from ..services.partner_catalog import (
+    HOTEL_AMENITIES,
+    HOTEL_BED_TYPES,
+    HOTEL_PROPERTY_TYPES,
+    RESTAURANT_CUISINES,
+    MEDIA_CATEGORIES,
+    PARKING_FACILITY_TYPES,
+    PARKING_VEHICLE_CATEGORIES,
+    PARKING_PRICING_MODELS,
+)
 from ..services.notifications import notify
 from ..services.sessions import aware
 from ..utils.api import auth_required, list_response
@@ -44,6 +62,194 @@ def audit(action, resource_id):
     )
 
 
+def validate_gallery(images, categories, field):
+    for image in images or []:
+        if isinstance(image, dict) and image.get("category", "other") not in categories:
+            fail(field, "Choose a photo category supported by this partner type")
+
+
+def validate_choice_list(values, allowed, field):
+    if values is not None and any(value not in allowed for value in values):
+        fail(field, "Choose supported options from the partner catalog")
+
+
+def validate_parking_listing_data(data, listing):
+    if "facility_type" in data and data["facility_type"] not in PARKING_FACILITY_TYPES:
+        fail("facility_type", "Choose a facility type from the partner catalog")
+    if "vehicle_capacities" in data and not isinstance(data["vehicle_capacities"], dict):
+        fail("vehicle_capacities", "Use a capacity map by supported vehicle category")
+    if "photos" in data:
+        validate_gallery(data["photos"], MEDIA_CATEGORIES["PARKING"], "photos")
+    if "opening_hours" in data:
+        validate_opening_hours(data["opening_hours"])
+    if "status" in data and data["status"] not in {
+        "open", "closed", "unavailable", "unknown"
+    }:
+        fail("status", "Choose open, closed, unavailable or unknown")
+
+    configured = dict(
+        listing.vehicle_capacities or {}
+    ) if listing and isinstance(listing.vehicle_capacities, dict) else {}
+    if listing and not configured:
+        configured = {
+            "car": listing.car_capacity or 0,
+            "two_wheeler": listing.bike_capacity or 0,
+        }
+    capacity_changed = "vehicle_capacities" in data
+    if capacity_changed:
+        configured = data["vehicle_capacities"]
+        if any(
+            key not in PARKING_VEHICLE_CATEGORIES
+            or isinstance(value, bool)
+            or not isinstance(value, int)
+            or value < 0
+            for key, value in configured.items()
+        ):
+            fail(
+                "vehicle_capacities",
+                "Use non-negative whole spaces for supported vehicle categories",
+            )
+    for legacy_field, category in (
+        ("car_capacity", "car"),
+        ("bike_capacity", "two_wheeler"),
+    ):
+        if legacy_field in data:
+            configured[category] = data[legacy_field]
+            capacity_changed = True
+    if capacity_changed:
+        if any(key not in PARKING_VEHICLE_CATEGORIES for key in configured):
+            fail("vehicle_capacities", "Choose supported vehicle categories")
+        data["vehicle_capacities"] = configured
+        data["car_capacity"] = configured.get("car", 0)
+        data["bike_capacity"] = configured.get("two_wheeler", 0)
+
+    live = (
+        dict(listing.available_by_vehicle or {})
+        if listing and isinstance(listing.available_by_vehicle, dict)
+        else {}
+    )
+    if listing and not live:
+        live = {
+            category: count
+            for category, count in (
+                ("car", listing.available_car_spaces),
+                ("two_wheeler", listing.available_bike_spaces),
+            )
+            if count is not None
+        }
+    live_changed = "available_by_vehicle" in data
+    if live_changed:
+        if not isinstance(data["available_by_vehicle"], dict):
+            fail("available_by_vehicle", "Use an availability map by vehicle category")
+        live = data["available_by_vehicle"]
+        if any(
+            key not in PARKING_VEHICLE_CATEGORIES
+            or isinstance(value, bool)
+            or not isinstance(value, int)
+            or value < 0
+            for key, value in live.items()
+        ):
+            fail(
+                "available_by_vehicle",
+                "Use non-negative whole available spaces for supported categories",
+            )
+    for legacy_field, category in (
+        ("available_car_spaces", "car"),
+        ("available_bike_spaces", "two_wheeler"),
+    ):
+        if legacy_field in data:
+            if data[legacy_field] is None:
+                live.pop(category, None)
+            else:
+                live[category] = data[legacy_field]
+            live_changed = True
+
+    capacities_for_check = configured
+    if capacity_changed and not live_changed and listing:
+        old_updated = aware(listing.availability_at) if listing.availability_at else None
+        if not old_updated or old_updated <= utc_now() - timedelta(minutes=15):
+            live = {}
+            data["available_by_vehicle"] = {}
+            data["available_car_spaces"] = None
+            data["available_bike_spaces"] = None
+            data["status"] = "unknown"
+            live_changed = True
+    if any(
+        category not in capacities_for_check
+        or value > capacities_for_check.get(category, 0)
+        for category, value in live.items()
+    ):
+        fail("availability", "Available spaces cannot exceed configured capacity")
+
+    if live_changed:
+        data["available_by_vehicle"] = live
+        data["available_car_spaces"] = live.get("car")
+        data["available_bike_spaces"] = live.get("two_wheeler")
+        data["availability_at"] = utc_now()
+    elif "status" in data:
+        # A status-only update must not refresh old availability counts.
+        data["available_by_vehicle"] = {}
+        data["available_car_spaces"] = None
+        data["available_bike_spaces"] = None
+        data["availability_at"] = utc_now()
+
+    prices = data.get(
+        "pricing",
+        listing.pricing if listing and isinstance(listing.pricing, dict) else {},
+    )
+    if not isinstance(prices, dict):
+        fail("pricing", "Use a rate map by supported vehicle category")
+    if any(
+        category not in PARKING_VEHICLE_CATEGORIES
+        or category not in capacities_for_check
+        or capacities_for_check.get(category, 0) < 1
+        or not isinstance(rate, dict)
+        or set(rate) - {"model", "amount", "duration_minutes", "description"}
+        or rate.get("model") not in PARKING_PRICING_MODELS
+        or isinstance(rate.get("amount"), bool)
+        or not isinstance(rate.get("amount"), int)
+        or rate["amount"] < 0
+        or (
+            "description" in rate
+            and (
+                not isinstance(rate["description"], str)
+                or len(rate["description"]) > 120
+                or not rate["description"].strip()
+            )
+        )
+        or (
+            rate.get("model") == "other"
+            and not rate.get("description", "").strip()
+        )
+        or (
+            rate.get("model") == "fixed_duration"
+            and (
+                isinstance(rate.get("duration_minutes"), bool)
+                or not isinstance(rate.get("duration_minutes"), int)
+                or rate["duration_minutes"] < 1
+            )
+        )
+        or (
+            "duration_minutes" in rate
+            and rate["duration_minutes"] is not None
+            and (
+                isinstance(rate["duration_minutes"], bool)
+                or not isinstance(rate["duration_minutes"], int)
+                or rate["duration_minutes"] < 1
+            )
+        )
+        for category, rate in prices.items()
+    ):
+        fail(
+            "pricing",
+            "Set a supported rate model and a non-negative whole INR amount for each accepted vehicle category",
+        )
+    if "pricing" in data:
+        data["price"] = min(
+            (rate["amount"] for rate in data["pricing"].values()), default=None
+        )
+
+
 @management_bp.put("/businesses/<business_id>/listing")
 @auth_required({"business_owner", "admin", "super_admin"})
 def update_listing(business_id):
@@ -61,23 +267,70 @@ def update_listing(business_id):
         "availability_at",
     }
     data = model_payload(model, allowed, {"name", "address", "latitude", "longitude"})
-    if model is Parking and any(
-        k in data for k in ("available_car_spaces", "available_bike_spaces")
-    ):
-        data["availability_at"] = utc_now()
-        for kind in ("car", "bike"):
-            if data.get(f"available_{kind}_spaces", 0) > data.get(
-                f"{kind}_capacity", 0
-            ):
-                fail("availability", "Spaces cannot exceed capacity")
     listing = model.query.filter_by(business_id=business.id).first()
+    if model is Hotel:
+        validate_choice_list(data.get("amenities"), HOTEL_AMENITIES, "amenities")
+        if data.get("hotel_type") and data["hotel_type"] not in HOTEL_PROPERTY_TYPES:
+            fail("hotel_type", "Choose a property type from the partner catalog")
+        if "images" in data:
+            validate_gallery(data["images"], MEDIA_CATEGORIES["HOTEL"], "images")
+        for key in ("check_in", "check_out"):
+            value = data.get(key)
+            if value is not None and (
+                len(value) != 5 or value[2] != ":"
+            ):
+                fail(key, "Use 24-hour time in HH:MM format")
+            if value is not None:
+                try:
+                    datetime.strptime(value, "%H:%M")
+                except ValueError:
+                    fail(key, "Use a valid 24-hour time")
+    elif model is Restaurant:
+        validate_choice_list(data.get("cuisines"), RESTAURANT_CUISINES, "cuisines")
+        if "images" in data:
+            validate_gallery(data["images"], MEDIA_CATEGORIES["RESTAURANT"], "images")
+    elif model is Parking:
+        validate_parking_listing_data(data, listing)
     if not listing:
         listing = model(business_id=business.id)
         db.session.add(listing)
     for key, value in data.items():
         setattr(listing, key, value)
+    if model is Restaurant and "opening_hours" in data:
+        validate_opening_hours(data["opening_hours"])
     db.session.commit()
-    return response(listing.public())
+    return response(
+        listing.management_public() if model is Parking else listing.public()
+    )
+
+
+def validate_opening_hours(hours):
+    """Use Monday=0 through Sunday=6, each with up to three local-time slots."""
+    if not isinstance(hours, dict) or set(hours) - {str(day) for day in range(7)}:
+        fail("opening_hours", "Use weekday keys 0 through 6")
+    for day, slots in hours.items():
+        if not isinstance(slots, list) or len(slots) > 3:
+            fail("opening_hours", "Each day can have up to three time slots")
+        normalized = []
+        for slot in slots:
+            if (
+                not isinstance(slot, list)
+                or len(slot) != 2
+                or any(not isinstance(value, str) for value in slot)
+                or any(len(value) != 5 or value[2] != ":" for value in slot)
+            ):
+                fail("opening_hours", "Use time slots in HH:MM format")
+            try:
+                start = datetime.strptime(slot[0], "%H:%M").time()
+                end = datetime.strptime(slot[1], "%H:%M").time()
+            except ValueError:
+                fail("opening_hours", "Use valid 24-hour times")
+            if start >= end:
+                fail("opening_hours", "Each opening time must precede closing time")
+            normalized.append((start, end))
+        normalized.sort()
+        if any(normalized[index][1] > normalized[index + 1][0] for index in range(len(normalized) - 1)):
+            fail("opening_hours", "Time slots on a day cannot overlap")
 
 
 @management_bp.get("/businesses/<business_id>/listing")
@@ -88,7 +341,44 @@ def listing(business_id):
         business.category
     )
     item = model.query.filter_by(business_id=business.id).first() if model else None
-    return response(item.public() if item else None)
+    return response(
+        item.management_public() if item and model is Parking else item.public() if item else None
+    )
+
+
+@management_bp.get("/businesses/<business_id>/rooms")
+@auth_required({"business_owner", "admin", "super_admin"})
+def owner_rooms(business_id):
+    owned_business(business_id)
+    hotel = Hotel.query.filter_by(business_id=business_id).first_or_404()
+    return list_response(
+        Room.query.filter_by(hotel_id=hotel.id).order_by(Room.name)
+    )
+
+
+@management_bp.patch("/businesses/<business_id>/rooms/<room_id>")
+@auth_required({"business_owner", "admin", "super_admin"})
+def update_room(business_id, room_id):
+    owned_business(business_id)
+    hotel = Hotel.query.filter_by(business_id=business_id).first_or_404()
+    room = Room.query.filter_by(id=room_id, hotel_id=hotel.id).first_or_404()
+    fields = {"name", "description", "capacity", "beds", "bed_type", "amenities", "images", "quantity", "price", "is_active"}
+    data = model_payload(Room, fields)
+    if "capacity" in data and data["capacity"] < 1:
+        fail("capacity", "Capacity must be positive")
+    if "quantity" in data and data["quantity"] < 1:
+        fail("quantity", "Room count must be positive")
+    if "beds" in data and data["beds"] < 1:
+        fail("beds", "Bed count must be positive")
+    validate_choice_list(data.get("amenities"), HOTEL_AMENITIES, "amenities")
+    if data.get("bed_type") and data["bed_type"] not in HOTEL_BED_TYPES:
+        fail("bed_type", "Choose a bed type from the partner catalog")
+    if "images" in data:
+        validate_gallery(data["images"], MEDIA_CATEGORIES["HOTEL"], "images")
+    for key, value in data.items():
+        setattr(room, key, value)
+    db.session.commit()
+    return response(room.public())
 
 
 @management_bp.post("/businesses/<business_id>/menu")
@@ -97,12 +387,123 @@ def add_menu(business_id):
     owned_business(business_id)
     restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
     data = model_payload(
-        MenuItem, {"name", "description", "price", "is_available"}, {"name", "price"}
+        MenuItem,
+        {"category_id", "name", "description", "price", "food_type", "image", "is_available"},
+        {"name", "price"},
     )
+    validate_menu_category(restaurant, data)
     item = MenuItem(restaurant_id=restaurant.id, **data)
     db.session.add(item)
     db.session.commit()
     return response(item.public(), status=201)
+
+
+def validate_menu_category(restaurant, data):
+    category_id = data.get("category_id")
+    if category_id and not MenuCategory.query.filter_by(
+        id=category_id, restaurant_id=restaurant.id, is_active=True
+    ).first():
+        fail("category_id", "Choose an active category for this restaurant")
+
+
+@management_bp.get("/businesses/<business_id>/menu")
+@auth_required({"business_owner", "admin", "super_admin"})
+def owner_menu(business_id):
+    owned_business(business_id)
+    restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
+    return list_response(
+        MenuItem.query.filter_by(restaurant_id=restaurant.id).order_by(MenuItem.name)
+    )
+
+
+@management_bp.get("/businesses/<business_id>/menu/categories")
+@auth_required({"business_owner", "admin", "super_admin"})
+def menu_categories(business_id):
+    owned_business(business_id)
+    restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
+    return list_response(
+        MenuCategory.query.filter_by(restaurant_id=restaurant.id)
+        .order_by(MenuCategory.position, MenuCategory.name)
+    )
+
+
+@management_bp.post("/businesses/<business_id>/menu/categories")
+@auth_required({"business_owner", "admin", "super_admin"})
+def add_menu_category(business_id):
+    owned_business(business_id)
+    restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
+    data = model_payload(MenuCategory, {"name", "position"}, {"name"})
+    if MenuCategory.query.filter(
+        MenuCategory.restaurant_id == restaurant.id,
+        db.func.lower(MenuCategory.name) == data["name"].lower(),
+    ).first():
+        raise Conflict("A menu category with this name already exists")
+    item = MenuCategory(restaurant_id=restaurant.id, **data)
+    db.session.add(item)
+    db.session.commit()
+    return response(item.public(), status=201)
+
+
+@management_bp.patch("/businesses/<business_id>/menu/categories/<category_id>")
+@auth_required({"business_owner", "admin", "super_admin"})
+def update_menu_category(business_id, category_id):
+    owned_business(business_id)
+    restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
+    item = MenuCategory.query.filter_by(id=category_id, restaurant_id=restaurant.id).first_or_404()
+    data = model_payload(MenuCategory, {"name", "position", "is_active"})
+    if "name" in data and MenuCategory.query.filter(
+        MenuCategory.restaurant_id == restaurant.id,
+        MenuCategory.id != item.id,
+        db.func.lower(MenuCategory.name) == data["name"].lower(),
+    ).first():
+        raise Conflict("A menu category with this name already exists")
+    for key, value in data.items():
+        setattr(item, key, value)
+    db.session.commit()
+    return response(item.public())
+
+
+@management_bp.delete("/businesses/<business_id>/menu/categories/<category_id>")
+@auth_required({"business_owner", "admin", "super_admin"})
+def delete_menu_category(business_id, category_id):
+    owned_business(business_id)
+    restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
+    item = MenuCategory.query.filter_by(
+        id=category_id, restaurant_id=restaurant.id
+    ).first_or_404()
+    if MenuItem.query.filter_by(category_id=item.id).first():
+        raise Conflict("Move or remove menu items before deleting this category")
+    db.session.delete(item)
+    db.session.commit()
+    return response(None, "Menu category deleted")
+
+
+@management_bp.patch("/businesses/<business_id>/menu/<menu_item_id>")
+@auth_required({"business_owner", "admin", "super_admin"})
+def update_menu_item(business_id, menu_item_id):
+    owned_business(business_id)
+    restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
+    item = MenuItem.query.filter_by(id=menu_item_id, restaurant_id=restaurant.id).first_or_404()
+    fields = {"category_id", "name", "description", "price", "food_type", "image", "is_available"}
+    data = model_payload(MenuItem, fields)
+    validate_menu_category(restaurant, data)
+    for key, value in data.items():
+        setattr(item, key, value)
+    db.session.commit()
+    return response(item.public())
+
+
+@management_bp.delete("/businesses/<business_id>/menu/<menu_item_id>")
+@auth_required({"business_owner", "admin", "super_admin"})
+def delete_menu_item(business_id, menu_item_id):
+    owned_business(business_id)
+    restaurant = Restaurant.query.filter_by(business_id=business_id).first_or_404()
+    item = MenuItem.query.filter_by(
+        id=menu_item_id, restaurant_id=restaurant.id
+    ).first_or_404()
+    db.session.delete(item)
+    db.session.commit()
+    return response(None, "Menu item deleted")
 
 
 @management_bp.post("/businesses/<business_id>/rooms")
@@ -112,11 +513,15 @@ def add_room(business_id):
     hotel = Hotel.query.filter_by(business_id=business_id).first_or_404()
     data = model_payload(
         Room,
-        {"name", "capacity", "quantity", "price", "is_active"},
+        {"name", "description", "capacity", "beds", "bed_type", "amenities", "images", "quantity", "price", "is_active"},
         {"name", "capacity", "quantity", "price"},
     )
-    if data["capacity"] < 1 or data["quantity"] < 1:
-        raise BadRequest("Capacity and quantity must be positive")
+    if data["capacity"] < 1 or data["quantity"] < 1 or data.get("beds", 1) < 1:
+        raise BadRequest("Capacity, beds and room count must be positive")
+    validate_choice_list(data.get("amenities"), HOTEL_AMENITIES, "amenities")
+    if data.get("bed_type") and data["bed_type"] not in HOTEL_BED_TYPES:
+        fail("bed_type", "Choose a bed type from the partner catalog")
+    validate_gallery(data.get("images"), MEDIA_CATEGORIES["HOTEL"], "images")
     item = Room(hotel_id=hotel.id, **data)
     db.session.add(item)
     db.session.commit()
@@ -217,6 +622,39 @@ def booking_status(business_id, booking_id):
     }
     if status not in transitions.get(item.status, set()):
         raise Conflict("Invalid booking transition")
+    if status == "confirmed" and item.service_type == "tour_guide":
+        if not item.start_time or not item.end_time:
+            raise Conflict("A requested tour time is required before confirmation")
+        overlapping = Booking.query.filter(
+            Booking.service_type == "tour_guide",
+            Booking.service_id == item.service_id,
+            Booking.id != item.id,
+            Booking.status == "confirmed",
+            Booking.start_time < item.end_time,
+            Booking.end_time > item.start_time,
+        ).first()
+        if overlapping:
+            raise Conflict("This guide already has a confirmed tour during that time")
+        from ..models.guide_partner import PartnerGuideAvailability
+
+        profile = PartnerProfile.query.filter_by(id=item.service_id).first()
+        availability = PartnerGuideAvailability.query.filter_by(partner_id=item.service_id).first()
+        if availability and availability.daily_tour_limit and item.start_time:
+            start = aware(item.start_time).astimezone(ZoneInfo("Asia/Kolkata"))
+            day_start = datetime.combine(start.date(), datetime.min.time(), tzinfo=ZoneInfo("Asia/Kolkata")).astimezone(timezone.utc)
+            day_end = day_start + timedelta(days=1)
+            same_day_count = Booking.query.filter(
+                Booking.service_type == "tour_guide",
+                Booking.service_id == item.service_id,
+                Booking.status == "confirmed",
+                Booking.start_time >= day_start,
+                Booking.start_time < day_end,
+                Booking.id != item.id,
+            ).count()
+            if same_day_count >= availability.daily_tour_limit:
+                raise Conflict("The guide has reached the configured daily tour limit")
+        if profile and availability and availability.is_paused:
+            raise Conflict("This guide has paused new tours")
     item.status = status
     notify(item.user_id, "Booking " + status, "Your booking status has changed.")
     audit("booking." + status, item.id)

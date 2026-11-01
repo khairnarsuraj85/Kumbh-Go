@@ -30,12 +30,123 @@ def specification():
         ("OtpVerify", OtpVerifySchema),
     ):
         spec.components.schema(name, schema=schema)
-    hidden = {"password_hash", "code_hash", "refresh_jti", "token"}
+    spec.components.schema(
+        "CreateRestaurantOrder",
+        {
+            "type": "object",
+            "required": ["items", "idempotency_key"],
+            "additionalProperties": False,
+            "properties": {
+                "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 100,
+                },
+                "payment_method": {
+                    "type": "string",
+                    "enum": ["pay_at_restaurant", "razorpay"],
+                    "default": "pay_at_restaurant",
+                },
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "required": ["menu_item_id", "quantity"],
+                        "additionalProperties": False,
+                        "properties": {
+                            "menu_item_id": {"type": "string", "maxLength": 36},
+                            "quantity": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 20,
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    )
+    spec.components.schema(
+        "UpdateRestaurantOrderStatus",
+        {
+            "type": "object",
+            "required": ["status"],
+            "additionalProperties": False,
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "accepted",
+                        "preparing",
+                        "ready",
+                        "completed",
+                        "cancelled",
+                        "rejected",
+                    ],
+                }
+            },
+        },
+    )
+    spec.components.schema(
+        "VerifyRazorpayPayment",
+        {
+            "type": "object",
+            "required": ["razorpay_order_id", "razorpay_payment_id", "razorpay_signature"],
+            "additionalProperties": False,
+            "properties": {
+                "razorpay_order_id": {"type": "string"},
+                "razorpay_payment_id": {"type": "string"},
+                "razorpay_signature": {"type": "string"},
+            },
+        },
+    )
+    spec.components.schema(
+        "VerifyStoreSubscriptionPurchase",
+        {
+            "type": "object",
+            "required": ["store", "product_id", "purchase_token"],
+            "additionalProperties": False,
+            "properties": {
+                "store": {"type": "string", "enum": ["apple", "google"]},
+                "product_id": {"type": "string"},
+                "purchase_token": {"type": "string", "writeOnly": True},
+            },
+        },
+    )
+    spec.components.schema(
+        "LinkRazorpayAccount",
+        {
+            "type": "object",
+            "required": ["linked_account_id"],
+            "additionalProperties": False,
+            "properties": {"linked_account_id": {"type": "string", "pattern": "^acc_[A-Za-z0-9]{6,40}$"}},
+        },
+    )
+    hidden = {
+        "password_hash",
+        "code_hash",
+        "refresh_jti",
+        "token",
+        "idempotency_key",
+        "request_hash",
+        "razorpay_account_id",
+        "purchase_token_hash",
+        "refund_idempotency_key",
+        "last_notification_id",
+    }
     public_endpoints = {
         "partners.partner_catalog",
         "journeys.options",
         "partner_services.services",
         "partner_services.service_detail",
+        "public_bus_partners.public_routes",
+        "public_bus_partners.public_route_detail",
+        "public_bus_partners.public_services",
+        "public_bus_partners.public_trips",
+        "public_guides.public_guides",
+        "public_guides.public_guide_detail",
     }
     for mapper in db.Model.registry.mappers:
         model = mapper.class_
@@ -125,6 +236,11 @@ def specification():
         "management.add_room": "Room",
         "management.review": "Review",
         "management.driver_profile": "DriverProfile",
+        "restaurant_orders.create_restaurant_order": "CreateRestaurantOrder",
+        "restaurant_orders.update_partner_restaurant_order_status": "UpdateRestaurantOrderStatus",
+        "payments.verify_restaurant_payment": "VerifyRazorpayPayment",
+        "payments.verify_partner_store_purchase": "VerifyStoreSubscriptionPurchase",
+        "payments.set_restaurant_route_account": "LinkRazorpayAccount",
     }
     point = {
         "type": "object",
@@ -161,10 +277,20 @@ def specification():
                 "operations.lost_found_item",
                 "uploads.download",
             } and rule.endpoint not in public_endpoints
+            if rule.endpoint in {
+                "payments.razorpay_webhook",
+                "payments.apple_store_notification",
+                "payments.google_play_notification",
+            }:
+                protected = False
             if rule.endpoint == "auth.csrf":
                 security = [{"refreshCookie": []}]
             elif rule.endpoint == "auth.refresh":
                 security = [{"bearerAuth": []}, {"refreshCookie": []}]
+            elif rule.endpoint == "uploads.download":
+                # Public photos allow anonymous reads; private documents require
+                # the owning partner or an administrator's bearer token.
+                security = [{"bearerAuth": []}, {}]
             else:
                 security = [{"bearerAuth": []}] if protected else []
             operation = {
@@ -250,6 +376,10 @@ def specification():
                         )
                     ]
             if method in {"POST", "PUT", "PATCH"}:
+                bodyless_order_cancel = (
+                    rule.endpoint == "restaurant_orders.cancel_customer_restaurant_order"
+                )
+                bodyless_payment_create = rule.endpoint == "payments.create_restaurant_payment_order"
                 schema = (
                     {"$ref": "#/components/schemas/" + bodies[rule.endpoint]}
                     if rule.endpoint in bodies
@@ -293,12 +423,16 @@ def specification():
                             }
                         },
                     }
-                operation["requestBody"] = {
-                    "content": {"application/json": {"schema": schema}}
-                }
-                operation["responses"]["201"] = {
-                    "description": "Created; data contains the persisted resource"
-                }
+                if not bodyless_order_cancel and not bodyless_payment_create:
+                    operation["requestBody"] = {
+                        "content": {"application/json": {"schema": schema}}
+                    }
+                if method == "POST" and rule.endpoint in {
+                    "restaurant_orders.create_restaurant_order",
+                }:
+                    operation["responses"]["201"] = {
+                        "description": "Created; data contains the persisted resource"
+                    }
             if rule.endpoint == "uploads.upload":
                 operation["requestBody"] = {
                     "required": True,

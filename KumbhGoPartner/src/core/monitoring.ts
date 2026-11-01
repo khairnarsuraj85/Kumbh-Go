@@ -53,3 +53,18 @@ export function initializeMonitoring() {
     beforeSend: sanitizeEvent,
   });
 }
+
+export function capturePartnerFailure(
+  feature: 'hotel' | 'restaurant' | 'parking' | 'partner' | 'guide',
+  operation: string,
+  _error: unknown,
+) {
+  const safeOperation = operation.replace(/[^a-z_]/gi, '').slice(0, 40);
+  // Keep user data, API messages, tokens, and file metadata out of telemetry.
+  const report = new Error(`${feature} workflow failed (${safeOperation}).`);
+  Sentry.withScope(scope => {
+    scope.setTag('feature', feature);
+    scope.setTag('operation', safeOperation);
+    Sentry.captureException(report);
+  });
+}

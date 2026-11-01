@@ -10,13 +10,13 @@ Local:
 http://localhost:5000/api/v1
 ```
 
-Azure:
+Google Cloud staging/production:
 
 ```text
-https://<azure-domain>/api/v1
+https://<cloud-run-or-custom-domain>/api/v1
 ```
 
-All endpoint paths below are relative to the Base URL. Example: `GET /health` means `GET https://<azure-domain>/api/v1/health`.
+All endpoint paths below are relative to the Base URL. Example: `GET /health` means `GET https://<cloud-run-or-custom-domain>/api/v1/health`.
 
 ## Headers
 
@@ -349,7 +349,7 @@ Registration requires `business_name`, `owner_name`, `phone`, `category`, `addre
 |---|---|---|---|
 | POST | `/uploads` | Access token | `multipart/form-data` field `file` |
 
-Allowed file extensions: `jpg`, `jpeg`, `png`, `webp`, `pdf`. Uploads are validated for type and prepared for Azure Blob Storage. Never send Azure credentials from the mobile app.
+Allowed file extensions: `jpg`, `jpeg`, `png`, `webp`, `pdf`. Uploads are validated for type and stored in private Google Cloud Storage in production. Never send Google Cloud credentials from the mobile app.
 
 ## 18. Admin endpoints
 

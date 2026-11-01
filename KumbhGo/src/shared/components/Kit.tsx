@@ -1,6 +1,9 @@
-import React, { ReactNode, useContext } from 'react';
+import React, { ReactNode, useContext, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Animated,
+  Easing,
   Platform,
   KeyboardAvoidingView,
   Pressable,
@@ -14,8 +17,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import {
   ArrowLeft,
+  AlertCircle,
   ArrowUpRight,
   CheckCircle2,
+  Circle,
+  Clock3,
+  Info,
+  Search,
+  X,
   LucideIcon,
 } from 'lucide-react-native';
 import { useAppTheme } from '../../core/theme/ThemeProvider';
@@ -45,38 +54,91 @@ export function Page({
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useContext(BottomTabBarHeightContext);
+  const entrance = useRef(new Animated.Value(1)).current;
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(value => {
+        if (mounted) setReduceMotion(value);
+      })
+      .catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener(
+      'reduceMotionChanged',
+      setReduceMotion,
+    );
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+  useEffect(() => {
+    if (reduceMotion) {
+      entrance.stopAnimation();
+      entrance.setValue(1);
+      return;
+    }
+    entrance.setValue(0);
+    const animation = Animated.timing(entrance, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [entrance, reduceMotion]);
   const { bottom, ...padding } = pageInsets(
     insets,
     !withoutTabs && Boolean(tabBarHeight),
   );
   return (
     <View testID="safe-page" style={[ui.page, padding]}>
-      <KeyboardAvoidingView
-        style={ui.grow}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <Animated.View
+        style={[
+          ui.grow,
+          {
+            opacity: reduceMotion ? 1 : entrance,
+            transform: [
+              {
+                translateY: reduceMotion
+                  ? 0
+                  : entrance.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [10, 0],
+                    }),
+              },
+            ],
+          },
+        ]}
       >
-        <ScrollView
-          testID="page-scroll"
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          contentInsetAdjustmentBehavior="never"
-          scrollIndicatorInsets={{ bottom }}
-          contentContainerStyle={[ui.content, { paddingBottom: 28 + bottom }]}
+        <KeyboardAvoidingView
+          style={ui.grow}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {back && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('Back')}
-              onPress={back}
-              style={ui.backButton}
-            >
-              <ArrowLeft color={palette.ink} size={20} />
-              <Text style={ui.body}>{t('Back')}</Text>
-            </Pressable>
-          )}
-          {children}
-        </ScrollView>
-      </KeyboardAvoidingView>
+          <ScrollView
+            testID="page-scroll"
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentInsetAdjustmentBehavior="never"
+            scrollIndicatorInsets={{ bottom }}
+            contentContainerStyle={[ui.content, { paddingBottom: 28 + bottom }]}
+          >
+            {back && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Back')}
+                onPress={back}
+                style={ui.backButton}
+              >
+                <ArrowLeft color={palette.ink} size={20} />
+                <Text style={ui.body}>{t('Back')}</Text>
+              </Pressable>
+            )}
+            {children}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Animated.View>
     </View>
   );
 }
@@ -147,44 +209,224 @@ export function Button({
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const { ui, palette, scheme } = useKit();
+  const [focused, setFocused] = useState(false);
+  const { onFocus, onBlur, ...inputProps } = props;
   return (
     <View style={ui.field}>
-      <Text style={[ui.body, ui.label]}>{label}</Text>
+      <Text style={ui.label}>{label}</Text>
       <TextInput
         placeholderTextColor={palette.muted}
         selectionColor={palette.orange}
         keyboardAppearance={scheme}
         accessibilityLabel={label}
         autoCapitalize="none"
-        {...props}
-        style={[ui.input, props.style]}
+        onFocus={event => {
+          setFocused(true);
+          onFocus?.(event);
+        }}
+        onBlur={event => {
+          setFocused(false);
+          onBlur?.(event);
+        }}
+        {...inputProps}
+        style={[ui.input, focused && ui.inputFocused, props.style]}
       />
     </View>
   );
 }
+
+export function SearchField({
+  value,
+  onChangeText,
+  placeholder,
+  accessibilityLabel,
+  clearAccessibilityLabel = 'Clear search',
+  onSubmitEditing,
+}: {
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+  accessibilityLabel: string;
+  clearAccessibilityLabel?: string;
+  onSubmitEditing?: TextInputProps['onSubmitEditing'];
+}) {
+  const { ui, palette, scheme } = useKit();
+  const { t } = useLanguage();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[ui.searchField, focused && ui.inputFocused]}>
+      <Search color={palette.muted} size={20} />
+      <TextInput
+        accessibilityLabel={t(accessibilityLabel)}
+        placeholder={t(placeholder)}
+        placeholderTextColor={palette.muted}
+        selectionColor={palette.orange}
+        keyboardAppearance={scheme}
+        returnKeyType="search"
+        value={value}
+        onChangeText={onChangeText}
+        onSubmitEditing={onSubmitEditing}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={ui.searchInput}
+      />
+      {value.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t(clearAccessibilityLabel)}
+          hitSlop={4}
+          onPress={() => onChangeText('')}
+          style={({ pressed }) => [ui.searchClear, pressed && ui.pressed]}
+        >
+          <X color={palette.muted} size={19} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+export function SectionHeader({
+  title,
+  action,
+}: {
+  title: string;
+  action?: ReactNode;
+}) {
+  const { ui } = useKit();
+  const { t } = useLanguage();
+  return (
+    <View style={ui.sectionHeader}>
+      <Text accessibilityRole="header" style={[ui.heading, ui.grow]}>
+        {t(title)}
+      </Text>
+      {action}
+    </View>
+  );
+}
+
+export type StatusTone = 'success' | 'warning' | 'error' | 'info' | 'neutral';
+
+export function statusToneFor(value: string): StatusTone {
+  const status = value.trim().toUpperCase();
+  if (['APPROVED', 'ACTIVE', 'COMPLETED', 'PAID', 'VERIFIED'].includes(status))
+    return 'success';
+  if (status === 'TRIAL') return 'info';
+  if (['REJECTED', 'FAILED', 'EXPIRED', 'CANCELLED', 'SUSPENDED'].includes(status))
+    return 'error';
+  if (['PENDING', 'REVIEW_PENDING', 'UNDER_REVIEW', 'NOT_STARTED', 'INCOMPLETE', 'PAST_DUE', 'DRAFT', 'RESUBMISSION_REQUIRED'].includes(status))
+    return 'warning';
+  return 'neutral';
+}
+
+export function StatusBadge({
+  label,
+  tone = 'neutral',
+}: {
+  label: string;
+  tone?: StatusTone;
+}) {
+  const { ui, palette } = useKit();
+  const { t } = useLanguage();
+  const variants = {
+    success: { color: palette.green, backgroundColor: palette.greenSoft, Icon: CheckCircle2 },
+    warning: { color: palette.warning, backgroundColor: palette.warningSoft, Icon: Clock3 },
+    error: { color: palette.error, backgroundColor: palette.errorSoft, Icon: AlertCircle },
+    info: { color: palette.info, backgroundColor: palette.infoSoft, Icon: Info },
+    neutral: { color: palette.muted, backgroundColor: palette.light, Icon: Circle },
+  };
+  const { color, backgroundColor, Icon } = variants[tone];
+  return (
+    <View
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={t(label)}
+      style={[ui.statusBadge, { backgroundColor }]}
+    >
+      <Icon color={color} size={15} />
+      <Text style={[ui.statusText, { color }]}>{t(label)}</Text>
+    </View>
+  );
+}
+
+export function SearchEntry({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  const { ui, palette } = useKit();
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t(label)}
+      onPress={onPress}
+      style={({ pressed }) => [ui.searchEntry, pressed && ui.pressed]}
+    >
+      <Search color={palette.muted} size={20} />
+      <Text style={ui.searchEntryText}>{t(label)}</Text>
+      <ArrowUpRight color={palette.muted} size={19} />
+    </Pressable>
+  );
+}
+
+export function CategoryTile({
+  title,
+  icon: Icon,
+  onPress,
+}: {
+  title: string;
+  icon: LucideIcon;
+  onPress: () => void;
+}) {
+  const { ui, palette } = useKit();
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t(title)}
+      onPress={onPress}
+      style={({ pressed }) => [ui.card, ui.serviceTile, pressed && ui.pressed]}
+    >
+      <Icon color={palette.orange} size={25} />
+      <Text style={ui.heading}>{t(title)}</Text>
+    </Pressable>
+  );
+}
+
 export function Choice({
   label,
   selected,
   onPress,
   fullWidth = false,
+  compact = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
   fullWidth?: boolean;
+  compact?: boolean;
 }) {
   const { ui, palette } = useKit();
+  const { t } = useLanguage();
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityLabel={label}
+      accessibilityLabel={t(label)}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
-      style={[ui.chip, fullWidth && ui.choiceFull, selected && ui.selected]}
+      style={({ pressed }) => [
+        ui.chip,
+        compact && ui.compactChip,
+        fullWidth && ui.choiceFull,
+        selected && ui.selected,
+        pressed && ui.pressed,
+      ]}
     >
-      <View style={ui.choiceRow}>
+      <View style={ui.choiceContent}>
         <Text style={[ui.body, ui.grow, selected && ui.selectedText]}>
-          {label}
+          {t(label)}
         </Text>
         {selected && (
           <CheckCircle2 color={palette.orange} size={18} />
@@ -205,26 +447,29 @@ export function Tile({
   onPress: () => void;
 }) {
   const { ui, palette } = useKit();
+  const { t } = useLanguage();
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={t(title)}
       onPress={onPress}
       style={({ pressed }) => [ui.card, pressed && ui.pressed]}
     >
       <View style={ui.row}>
         <Icon color={palette.orange} size={25} />
-        <Text style={[ui.heading, ui.grow]}>{title}</Text>
+        <Text style={[ui.heading, ui.grow]}>{t(title)}</Text>
         <ArrowUpRight color={palette.muted} size={20} />
       </View>
-      {description && <Text style={ui.body}>{description}</Text>}
+      {description && <Text style={ui.body}>{t(description)}</Text>}
     </Pressable>
   );
 }
 export function Message({ text }: { text?: string }) {
   const { ui } = useKit();
+  const { t } = useLanguage();
   return text ? (
     <Text accessibilityRole="alert" style={ui.error}>
-      {text}
+      {t(text)}
     </Text>
   ) : null;
 }

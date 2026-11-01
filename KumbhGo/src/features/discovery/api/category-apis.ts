@@ -7,3 +7,4 @@ export const listParking = (query: DiscoveryQuery) => listDiscovery('parking', q
 export const listPlaces = (query: DiscoveryQuery) => listDiscovery('places', query);
 export const listBusStops = (query: DiscoveryQuery) => listDiscovery('bus/stops', query);
 export const listBusRoutes = (query: DiscoveryQuery) => listDiscovery('bus/routes', query);
+export const listBusPartnerRoutes = (query: DiscoveryQuery) => listDiscovery('bus/partner-routes', query);

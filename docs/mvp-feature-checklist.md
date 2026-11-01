@@ -26,7 +26,7 @@ Source branches reviewed: `origin/feature/kumbh-mitra-app`, `origin/feature/back
 | Lost & Found | Backend and old UI exist | P1 | Protected report flow and moderation state |
 | Reports/complaints | Backend support requires review | P1 | Report contract and admin status |
 | Sentry | Documentation boundary exists; SDK not configured | P0 | Optional DSN adapter with privacy filtering |
-| Azure readiness | Environment/docs boundary exists | P0 | Keep deployment deferred and secrets external |
+| Google Cloud readiness | GCS/Cloud Run environment and bootstrap boundary exists | P0 | Keep secrets in Secret Manager and verify staging |
 | Payments | Not implemented | P2 | Payment-provider interface only |
 | Crowd intelligence | Not implemented | P2 | Source/updated_at contract only |
 | Offline maps and recommendations | Not implemented | P2 | Cache interfaces, no fake live data |

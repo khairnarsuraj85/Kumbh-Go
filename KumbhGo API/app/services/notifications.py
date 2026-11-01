@@ -4,9 +4,13 @@ from ..models.security import PushDevice, PushDelivery
 from .providers import send_push
 
 
-def notify(user_id, title, message, path="/bookings"):
+def notify(user_id, title, message, path="/bookings", notification_type="booking"):
     item = Notification(
-        user_id=user_id, type="booking", title=title, message=message, deep_link=path
+        user_id=user_id,
+        type=notification_type,
+        title=title,
+        message=message,
+        deep_link=path,
     )
     db.session.add(item)
     db.session.flush()

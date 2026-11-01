@@ -16,6 +16,7 @@ import {
 import { PartnerUser as User } from '../../core/types/api';
 import { PUBLIC_CONFIG } from '../../core/config/public-config';
 import { isDevelopmentPartnerUser } from '../../core/config/development-preview';
+const PARTNER_ROLES = new Set(['business_owner', 'driver', 'admin', 'super_admin']);
 type ContextValue = {
   user: User | null;
   ready: boolean;
@@ -33,8 +34,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setError('');
     setReady(false);
     try {
-      if (await restoreSession())
-        setUser((await request<User>('/auth/me')).data);
+      if (await restoreSession()) {
+        const restoredUser = (await request<User>('/auth/me')).data;
+        if (!PARTNER_ROLES.has(restoredUser.role.toLowerCase())) {
+          await clearSession();
+          setUser(null);
+          return;
+        }
+        setUser(restoredUser);
+      }
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) setError(
         e instanceof Error ? e.message : 'Could not restore your session.',

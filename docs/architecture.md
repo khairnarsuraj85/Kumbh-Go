@@ -13,7 +13,7 @@ KumbhGo user app ────> KumbhGo API ────> PostgreSQL
 
 KumbhGoPartner app ───> KumbhGo API ────> PostgreSQL
        │                          │
-       └───────────────> Azure Blob Storage / upload validation
+       └───────────────> Google Cloud Storage / upload validation
 ```
 
 ## Backend responsibilities

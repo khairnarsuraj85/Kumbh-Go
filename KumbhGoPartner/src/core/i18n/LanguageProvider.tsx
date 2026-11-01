@@ -234,7 +234,6 @@ const translations: Record<Exclude<Language, 'en-IN'>, Record<string, string>> =
     'ACTIVE': 'सक्रिय',
     'CANCELLED': 'रद्द',
     'PAST DUE': 'भुगतान लंबित',
-    'Welcome, ': 'स्वागत आहे, ',
   },
   'mr-IN': {
     'Back': 'मागे',
@@ -448,6 +447,7 @@ const translations: Record<Exclude<Language, 'en-IN'>, Record<string, string>> =
     'ACTIVE': 'सक्रिय',
     'CANCELLED': 'रद्द',
     'PAST DUE': 'देयक बाकी',
+    'Welcome, ': 'स्वागत आहे, ',
   },
 };
 

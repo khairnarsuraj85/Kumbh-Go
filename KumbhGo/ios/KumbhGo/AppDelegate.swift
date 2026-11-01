@@ -1,4 +1,5 @@
 import UIKit
+import GoogleMaps
 import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
@@ -14,6 +15,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    let mapsKey = (Bundle.main.object(forInfoDictionaryKey: "GoogleMapsAPIKey") as? String ?? "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let mapsConfigured = !mapsKey.isEmpty && !mapsKey.hasPrefix("$(") && GMSServices.provideAPIKey(mapsKey)
     let delegate = ReactNativeDelegate()
     let factory = RCTReactNativeFactory(delegate: delegate)
     delegate.dependencyProvider = RCTAppDependencyProvider()
@@ -26,6 +30,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     factory.startReactNative(
       withModuleName: "KumbhGo",
       in: window,
+      initialProperties: ["googleMapsConfigured": mapsConfigured],
       launchOptions: launchOptions
     )
 

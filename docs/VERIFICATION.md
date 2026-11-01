@@ -19,7 +19,7 @@ Both downloaded APKs passed local ZIP integrity checks, contain assets/index.and
 
 All three project .env files and local APKs/keystores/databases are ignored; .env.example is tracked in all three projects and the root. The tracked iOS .xcode.env files contain only Node executable discovery, not application secrets. Changed files were reviewed before committing; no application secrets were detected in the delivery commits.
 
-Preview APKs are ARM64, development-signed and configured for localhost Flask over USB. No physical-device or iOS execution has been performed. Live Azure/Twilio/Sentry/routing and native push registration remain unverified or outstanding as described in the delivery scope. These builds are not store releases.
+Preview APKs are ARM64, development-signed and configured for localhost Flask over USB. Live Google Cloud Storage, Twilio, Sentry, routing and native push registration remain unverified or outstanding as described in the delivery scope. These builds are not store releases.
 
 See [delivery scope and limitations](KUMBHGO_DELIVERY.md). The reports below describe the earlier branch and must not be treated as verification of these two native apps.
 
@@ -90,19 +90,26 @@ and on-device testing are not inferred from a successful Gradle build.
 
 ## External-service and product limits
 
-Azure Blob, Twilio Verify, routing, and Expo push adapters have mocked contract
+Google Cloud Storage, Twilio Verify, routing, and Expo push adapters have mocked contract
 tests. Live provider verification requires the project's credentials and
 resources; no messages were sent to real users and no cloud deployment occurred.
-Native push enrollment/removal is implemented; live device delivery requires
-an EAS project and FCM/APNs credentials. Provider receipt polling remains pending.
+The backend has Expo push-token endpoints and a delivery adapter, but neither
+mobile app currently enrolls/removes device tokens. In-app notifications work;
+push delivery remains unavailable until mobile registration and provider
+configuration are added. Provider receipt polling remains pending.
 
 The map has published places, not crowd telemetry. There is no emergency
-dispatch integration, verified official data feed, payment gateway, continuous
-driver background tracking, or app-store release signing.
+dispatch integration, verified official data feed, generic hotel/parking
+booking checkout, continuous driver background tracking, or app-store release
+signing. Restaurant Razorpay Route checkout and native partner-store
+subscriptions are implemented locally, but are not live-ready; see
+[PAYMENTS_SETUP.md](PAYMENTS_SETUP.md) for provider, migration and sandbox
+requirements.
 
-The browser map test found the OSM community tile service rejecting this
-environment's requests. A configured/licensed tile endpoint is required for
-basemap imagery; the default UI retains the place list and external Directions.
+The earlier browser map test used OSM. The visitor Ghat Map has since been
+replaced with native Google Maps; the earlier result does not verify this
+implementation. SDK key configuration, enabled Google services and live tile
+verification are described in [GOOGLE_MAPS_SETUP.md](GOOGLE_MAPS_SETUP.md).
 
 Primary navigation supports English, Hindi, and Marathi. Some operational forms
 and explanatory strings remain English; a full localization review is pending.

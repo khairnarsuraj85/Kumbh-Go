@@ -1,6 +1,6 @@
 # Kumbh Mitra API
 
-Base URL: `http://localhost:5000/api/v1` locally, or `https://<azure-domain>/api/v1` in Azure. JSON requests use `Content-Type: application/json`. Protected routes use `Authorization: Bearer <JWT>`.
+Base URL: `http://localhost:5000/api/v1` locally, or the deployed Google Cloud Run HTTPS URL. JSON requests use `Content-Type: application/json`. Protected routes use `Authorization: Bearer <JWT>`.
 
 ## Common responses
 

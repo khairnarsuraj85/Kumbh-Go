@@ -28,11 +28,12 @@ build/
 .idea
 .gradle
 local.properties
+android/google-maps.local.properties
+ios/GoogleMaps.local.xcconfig
 *.iml
 *.hprof
 .cxx/
 *.keystore
-!debug.keystore
 .kotlin/
 
 # node.js

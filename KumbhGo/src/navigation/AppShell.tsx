@@ -1,5 +1,5 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fonts } from '../core/theme/theme';
+import { typography } from '../core/theme/theme';
 import { NavigationBar } from '@zoontek/react-native-navigation-bar';
 import React from 'react';
 import {
@@ -67,12 +67,14 @@ function MainTabs() {
         tabBarLabel: t(route.name),
         tabBarStyle: {
           backgroundColor: palette.surface,
-          height: Math.max(60, 40 + 16 * fontScale) + insets.bottom,
+          height: Math.max(64, 48 + 16 * fontScale) + insets.bottom,
           paddingBottom: Math.max(insets.bottom, 8),
-          paddingTop: 6,
+          paddingTop: 8,
+          borderTopWidth: 1,
+          elevation: 0,
           borderTopColor: palette.line,
         },
-        tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 11 },
+        tabBarLabelStyle: typography.tab,
         tabBarHideOnKeyboard: true,
         tabBarIcon: tabIcons[route.name],
       })}

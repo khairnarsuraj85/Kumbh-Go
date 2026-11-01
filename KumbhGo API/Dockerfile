@@ -6,5 +6,5 @@ COPY . .
 RUN useradd --uid 10001 --create-home app && mkdir -p /app/instance && chown -R app:app /app && chmod +x /app/start.sh
 USER app
 ENV APP_ENV=production PYTHONUNBUFFERED=1
-EXPOSE 5000
+EXPOSE 5000 8080
 CMD ["/bin/sh", "/app/start.sh"]

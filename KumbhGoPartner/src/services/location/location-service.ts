@@ -5,23 +5,38 @@ export type LocationResult = {
   coordinates?: { latitude: number; longitude: number; accuracy: number };
   message?: string;
 };
+
+export function interpretLocationPermissions(
+  result: Record<string, string>,
+): LocationResult | null {
+  const statuses = Object.values(result);
+  if (statuses.some(status => status === PermissionsAndroid.RESULTS.GRANTED))
+    return null;
+
+  const blocked = statuses.some(
+    status => status === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN,
+  );
+  return blocked
+    ? {
+        state: 'blocked',
+        message:
+          'Location access is blocked. Enable it in Settings or enter coordinates manually.',
+      }
+    : {
+        state: 'denied',
+        message:
+          'Location permission was declined. You can enter coordinates manually.',
+      };
+}
+
 export async function getCurrentLocation(): Promise<LocationResult> {
   if (Platform.OS === 'android') {
     const result = await PermissionsAndroid.requestMultiple([
       PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
       PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
     ]);
-    if (
-      result[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] !==
-        PermissionsAndroid.RESULTS.GRANTED &&
-      result[PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION] !==
-        PermissionsAndroid.RESULTS.GRANTED
-    )
-      return {
-        state: 'denied',
-        message:
-          'Location permission was declined. You can enter coordinates manually.',
-      };
+    const permissionFailure = interpretLocationPermissions(result);
+    if (permissionFailure) return permissionFailure;
   } else {
     try {
       await new Promise<void>((resolve, reject) =>

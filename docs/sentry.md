@@ -24,7 +24,7 @@ KumbhGo and KumbhGoPartner should initialize Sentry at app startup and capture J
 - no JWTs
 - no OTP values
 - no database credentials
-- no Azure secrets
+- no cloud service credentials
 
 Values should be masked or omitted before reporting.
 

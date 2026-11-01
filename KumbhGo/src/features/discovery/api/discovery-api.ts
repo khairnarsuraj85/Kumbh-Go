@@ -22,10 +22,30 @@ export async function listDirectory(
   category: string,
   page: number,
   search: string,
+  filters: Record<string, string> = {},
 ) {
   const params = new URLSearchParams({ page: String(page) });
   if (search.trim()) params.set('q', search.trim());
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value.trim()) params.set(key, value.trim());
+  });
   return request<DiscoveryItem[]>(`/${category}?${params.toString()}`);
+}
+
+export function createGuideInquiry(
+  guideId: string,
+  input: {
+    tour_id: string;
+    requested_start: string;
+    participants: number;
+    preferred_language?: string;
+    message?: string;
+  },
+) {
+  return request(`/partner-services/${encodeURIComponent(guideId)}/requests`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
 
 export function getDirectoryItem(category: string, id: string) {

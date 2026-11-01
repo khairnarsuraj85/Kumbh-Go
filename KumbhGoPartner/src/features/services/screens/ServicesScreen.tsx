@@ -13,6 +13,12 @@ import {
   useKit,
 } from '../../../shared/components/Kit';
 import { useLanguage } from '../../../core/i18n/LanguageProvider';
+import { TransportServicesScreen } from '../../transport/screens/TransportServicesScreen';
+import { HotelServicesScreen } from '../../hotel/screens/HotelServicesScreen';
+import { RestaurantServicesScreen } from '../../restaurant/screens/RestaurantServicesScreen';
+import { ParkingServicesScreen } from '../../parking/screens/ParkingServicesScreen';
+import { BusOperationsScreen } from '../../transport/screens/BusOperationsScreen';
+import { GuideServicesScreen } from '../../guide/screens/GuideServicesScreen';
 type RecordItem = {
   id: string;
   name?: string;
@@ -21,7 +27,7 @@ type RecordItem = {
   status?: string;
   ride_status?: string;
 };
-export function ServicesScreen() {
+function LegacyServicesScreen() {
   const { ui } = useKit();
   const { t } = useLanguage();
 
@@ -412,4 +418,16 @@ export function ServicesScreen() {
       <Button quiet title="Refresh" busy={busy} onPress={() => run(load)} />
     </Page>
   );
+}
+
+export function ServicesScreen() {
+  const { profile } = useWorkspace();
+  if (profile?.partner_type === 'AUTO_RICKSHAW' || profile?.partner_type === 'CAB')
+    return <TransportServicesScreen />;
+  if (profile?.partner_type === 'HOTEL') return <HotelServicesScreen />;
+  if (profile?.partner_type === 'RESTAURANT') return <RestaurantServicesScreen />;
+  if (profile?.partner_type === 'PARKING') return <ParkingServicesScreen />;
+  if (profile?.partner_type === 'BUS') return <BusOperationsScreen />;
+  if (profile?.partner_type === 'TOUR_GUIDE') return <GuideServicesScreen />;
+  return <LegacyServicesScreen />;
 }

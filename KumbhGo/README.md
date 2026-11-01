@@ -40,6 +40,10 @@ npm run ios
 
 Development HTTP exceptions are limited to Android debug builds. Android release builds reject non-HTTPS or localhost API URLs.
 
+## Google Ghat Map
+
+The Ghat Map uses native Google Maps on Android and iOS. Configure a platform-restricted Google Maps SDK key with `npm run configure:maps`, then rebuild/install the native app. Until a key is configured, the app keeps the published ghat list and external Google Maps directions available. See [Google Maps setup](../docs/GOOGLE_MAPS_SETUP.md) for the exact Android/iOS commands and key restrictions. The former OpenStreetMap tile setting is no longer used.
+
 ## Theme and language
 
 On a fresh install, the app follows the device light or dark appearance. Users can choose system, light, or dark appearance later from their account settings. English, Hindi, and Marathi are available from the welcome flow; the selection is saved on the device.

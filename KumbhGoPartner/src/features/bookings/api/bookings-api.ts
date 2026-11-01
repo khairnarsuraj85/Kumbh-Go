@@ -8,7 +8,15 @@ export type PartnerBooking = {
   created_at?: string;
   start_time?: string;
   end_time?: string;
-  metadata?: { message?: string };
+  name?: string;
+  metadata?: {
+    message?: string;
+    tour_title?: string;
+    participants?: number;
+    preferred_language?: string | null;
+    request_type?: string;
+    vehicle_type?: string;
+  };
 };
 export type BookingAction = 'confirmed' | 'failed' | 'completed' | 'cancelled';
 

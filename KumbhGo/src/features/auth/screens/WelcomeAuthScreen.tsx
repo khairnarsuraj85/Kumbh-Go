@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Text, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
 import { PUBLIC_CONFIG } from '../../../core/config/public-config';
 import { setSessionTokens } from '../../../core/api/api-client';
@@ -22,8 +22,15 @@ import {
   Message,
   useKit,
 } from '../../../shared/components/Kit';
+import { SacredMotionScene } from '../../../shared/components/SacredMotionScene';
 
 type OnboardingStep = 'welcome' | 'language' | 'auth';
+
+const styles = StyleSheet.create({
+  welcomeScene: { position: 'absolute', right: -48, top: 14, opacity: 0.74 },
+  welcomeHeroTitle: { maxWidth: '77%' },
+  welcomeHeroCopy: { maxWidth: '76%' },
+});
 
 export function WelcomeAuthScreen() {
   const { palette, ui } = useKit();
@@ -139,14 +146,17 @@ export function WelcomeAuthScreen() {
             </View>
           </View>
           <View style={ui.welcomeHero}>
+            <View style={styles.welcomeScene}>
+              <SacredMotionScene size={225} />
+            </View>
             <Text style={[ui.eyebrow, ui.inverse]}>
               {t('YOUR NASHIK COMPANION')}
             </Text>
             <View style={ui.grow}>
-              <Text accessibilityRole="header" style={ui.welcomeHeroTitle}>
+              <Text accessibilityRole="header" style={[ui.welcomeHeroTitle, styles.welcomeHeroTitle]}>
                 {t('Your Kumbh,\nyour way.')}
               </Text>
-              <Text style={[ui.body, ui.welcomeHeroCopy]}>
+              <Text style={[ui.body, ui.welcomeHeroCopy, styles.welcomeHeroCopy]}>
                 {t(
                   'Sacred places, local essentials and a simpler pilgrimage.',
                 )}

@@ -4,6 +4,24 @@ import Renderer, { act } from 'react-test-renderer';
 import { PartnerOnboardingScreen } from '../src/features/onboarding/screens/PartnerOnboardingScreen';
 import { Button, Choice, Field } from '../src/shared/components/Kit';
 import { request } from '../src/core/api/api-client';
+jest.mock('../src/features/transport/api/bus-api', () => ({
+  loadBusInventory: jest.fn().mockResolvedValue({
+    services: [{ id: 'service-1', name: 'Shuttle', category: 'local_shuttle', is_active: true }],
+    routes: [{ id: 'route-1', route_name: 'Central route', start_location: 'A', destination: 'B', status: 'draft' }],
+    vehicles: [{ id: 'vehicle-1', display_name: 'Coach', seating_capacity: 40, status: 'inactive' }],
+    trips: [],
+  }),
+  deleteBusResource: jest.fn(),
+  saveBusResource: jest.fn(),
+}));
+jest.mock('../src/features/guide/api/guide-api', () => ({
+  archiveGuideTour: jest.fn(),
+  getGuideAvailability: jest.fn().mockResolvedValue(null),
+  listGuideTours: jest.fn().mockResolvedValue([]),
+  saveGuideAvailability: jest.fn(),
+  saveGuideProfile: jest.fn(),
+  saveGuideTour: jest.fn(),
+}));
 const mockRoles = [
   'HOTEL',
   'RESTAURANT',
@@ -11,6 +29,7 @@ const mockRoles = [
   'CAB',
   'PARKING',
   'BUS',
+  'TOUR_GUIDE',
   'OTHER',
 ];
 const mockUpdate = jest.fn();
@@ -24,6 +43,7 @@ jest.mock('../src/app/providers/SessionProvider', () => ({
 jest.mock('../src/app/providers/PartnerWorkspaceProvider', () => ({
   useWorkspace: () => ({
     profile: null,
+    developmentPreview: false,
     update: mockUpdate,
     refresh: jest.fn(),
     catalog: {
@@ -94,6 +114,7 @@ test.each(mockRoles)(
       tree.root.findByType(Field).props.onChangeText('Verified details');
     });
     await next();
+    if (role === 'BUS' || role === 'TOUR_GUIDE') await next();
     expect(
       tree.root
         .findAllByType(Button)

@@ -8,16 +8,21 @@ import {
   Store,
   Bell,
   UserRound,
+  ClipboardList,
 } from 'lucide-react-native';
 import { DashboardScreen } from '../features/dashboard/DashboardScreen';
 import { BookingsScreen } from '../features/bookings/screens/BookingsScreen';
 import { ServicesScreen } from '../features/services/screens/ServicesScreen';
 import { NotificationsScreen } from '../features/notifications/screens/NotificationsScreen';
 import { ProfileScreen } from '../features/profile/screens/ProfileScreen';
+import { PartnerDocumentsScreen } from '../features/documents/screens/PartnerDocumentsScreen';
+import { RestaurantOrdersScreen } from '../features/restaurant/screens/RestaurantOrdersScreen';
+import { ParkingReservationsScreen } from '../features/parking/screens/ParkingReservationsScreen';
 import { PartnerTabParamList } from './navigation-types';
 import { useKit } from '../shared/components/Kit';
-import { fonts } from '../core/theme/theme';
+import { typography } from '../core/theme/theme';
 import { useLanguage } from '../core/i18n/LanguageProvider';
+import { useWorkspace } from '../app/providers/PartnerWorkspaceProvider';
 const Tabs = createBottomTabNavigator<PartnerTabParamList>();
 const icons = {
   Dashboard: Home,
@@ -25,6 +30,8 @@ const icons = {
   Services: Store,
   Notifications: Bell,
   Profile: UserRound,
+  Orders: ClipboardList,
+  Reservations: CalendarDays,
 };
 const tabIcons = Object.fromEntries(
   Object.entries(icons).map(([name, Icon]) => [
@@ -37,6 +44,7 @@ const tabIcons = Object.fromEntries(
 export function PartnerTabs() {
   const { palette } = useKit();
   const { t } = useLanguage();
+  const { profile } = useWorkspace();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   return (
@@ -47,15 +55,21 @@ export function PartnerTabs() {
         tabBarActiveTintColor: palette.orange,
         tabBarInactiveTintColor: palette.muted,
         tabBarHideOnKeyboard: true,
-        tabBarLabelStyle: { fontFamily: fonts.medium, fontSize: 11 },
+        tabBarLabelStyle: typography.tab,
         tabBarStyle: {
           backgroundColor: palette.surface,
           borderTopColor: palette.line,
-          height: Math.max(60, 40 + 16 * fontScale) + insets.bottom,
+          height: Math.max(64, 48 + 16 * fontScale) + insets.bottom,
           paddingBottom: Math.max(insets.bottom, 8),
-          paddingTop: 6,
+          paddingTop: 8,
+          borderTopWidth: 1,
+          elevation: 0,
         },
         tabBarIcon: tabIcons[route.name],
+        tabBarItemStyle:
+          route.name === 'Bookings' && ['PARKING', 'BUS'].includes(profile?.partner_type ?? '')
+            ? { display: 'none' }
+            : undefined,
       })}
     >
       <Tabs.Screen
@@ -74,6 +88,21 @@ export function PartnerTabs() {
         name="Profile"
         component={ProfileScreen}
         options={{ tabBarLabel: t('Account') }}
+      />
+      <Tabs.Screen
+        name="Documents"
+        component={PartnerDocumentsScreen}
+        options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="Orders"
+        component={RestaurantOrdersScreen}
+        options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="Reservations"
+        component={ParkingReservationsScreen}
+        options={{ tabBarItemStyle: { display: 'none' } }}
       />
     </Tabs.Navigator>
   );

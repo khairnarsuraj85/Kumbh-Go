@@ -1,20 +1,23 @@
-from datetime import timedelta
 from flask import Blueprint
 from flask_jwt_extended import get_jwt_identity
 from werkzeug.exceptions import BadRequest, Conflict, NotFound, Forbidden
 from .. import response
 from ..extensions import db
 from ..models import User, Business
-from ..models.entities import utc_now
 from ..models.security import Upload
 from ..models.partners import (
     PartnerProfile,
     PartnerDocument,
     PartnerSubscription,
-    PartnerPayment,
 )
 from ..schemas.common import payload, fail, coordinates
-from ..services.partner_catalog import COMMON_FIELDS, ROLE_DATA, catalog
+from ..services.partner_catalog import (
+    COMMON_FIELDS,
+    PARKING_PRICING_MODELS,
+    ROLE_DATA,
+    catalog,
+    field_definition,
+)
 from ..services.partners import access, plan, start_trial, require_access
 from ..utils.api import auth_required
 from .management import audit
@@ -51,15 +54,25 @@ def public(profile):
     }
 
 
-def validate_fields(data, definitions, required=False):
+def validate_fields(data, definitions, required=False, role=None):
     if not isinstance(data, dict):
         fail("fields", "An object is required")
     allowed = {item[0] for item in definitions}
     if definitions is COMMON_FIELDS:
         allowed.add("profile_photo")
+    if role == "BUS":
+        # Accept the first bus draft shape during resubmission without showing
+        # its single-vehicle fields in the new operator setup form.
+        allowed.update({"vehicle_number", "route", "schedule"})
     if set(data) - allowed:
         fail("fields", "Unknown or protected fields")
+    field_specs = {
+        definition[0]: field_definition(definition, role) for definition in definitions
+    }
     for key, value in data.items():
+        spec = field_specs.get(key, {})
+        kind = spec.get("kind", "text")
+        options = spec.get("options", [])
         if key in {"latitude", "longitude"}:
             coordinates(
                 {
@@ -67,6 +80,17 @@ def validate_fields(data, definitions, required=False):
                     "longitude": data.get("longitude", 0),
                 }
             )
+        elif kind == "multiselect" and isinstance(value, list):
+            if (
+                len(value) > 30
+                or any(not isinstance(item, str) or not item.strip() or len(item) > 80 for item in value)
+                or len(set(value)) != len(value)
+                or (options and any(item not in options for item in value))
+            ):
+                fail(key, "Choose supported options")
+        elif kind == "gallery" and isinstance(value, list):
+            if len(value) > 20 or any(not isinstance(item, str) or len(item) > 600 for item in value):
+                fail(key, "Use at most 20 supported photo references")
         elif not isinstance(value, str) or len(value) > (
             20
             if key in {"phone", "contact_number"}
@@ -77,7 +101,7 @@ def validate_fields(data, definitions, required=False):
             else 1000
         ):
             fail(key, "Text is too long or invalid")
-        elif key in {"phone", "contact_number"} and value:
+        elif (key in {"phone", "contact_number"} or kind == "phone") and value:
             import re
 
             if not re.fullmatch(r"\+?[1-9][0-9]{9,14}", value):
@@ -86,6 +110,8 @@ def validate_fields(data, definitions, required=False):
             from marshmallow.validate import Email
 
             Email()(value)
+        elif kind == "select" and options and value not in options:
+            fail(key, "Choose a supported option")
         elif key == "profile_photo" and value:
             upload = db.session.get(Upload, value)
             if (
@@ -95,11 +121,108 @@ def validate_fields(data, definitions, required=False):
                 or not upload.is_public
             ):
                 fail(key, "Use your own uploaded profile photo")
+    if role == "PARKING":
+        from ..services.partner_catalog import (
+            MEDIA_CATEGORIES,
+            PARKING_VEHICLE_CATEGORIES,
+        )
+
+        photos = data.get("facility_photos", [])
+        if photos:
+            if not isinstance(photos, list) or len(photos) > 20:
+                fail("facility_photos", "Use at most 20 categorized facility photos")
+            for value in photos:
+                if not isinstance(value, str) or "::" not in value:
+                    fail("facility_photos", "Choose a supported facility photo")
+                category, url = value.split("::", 1)
+                prefix = "/api/v1/uploads/"
+                upload = (
+                    db.session.get(Upload, url[len(prefix):])
+                    if url.startswith(prefix)
+                    else None
+                )
+                if (
+                    category not in MEDIA_CATEGORIES["PARKING"]
+                    or not upload
+                    or upload.owner_id != get_jwt_identity()
+                    or upload.purpose != "photo"
+                    or not upload.is_public
+                ):
+                    fail("facility_photos", "Use your own public upload and a supported photo category")
+
+        for category in PARKING_VEHICLE_CATEGORIES:
+            capacity = data.get(f"{category}_capacity", "")
+            amount = data.get(f"{category}_rate_amount", "")
+            duration = data.get(f"{category}_rate_duration", "")
+            description = data.get(f"{category}_rate_description", "")
+            for key, value in (
+                (f"{category}_capacity", capacity),
+                (f"{category}_rate_amount", amount),
+            ):
+                if value != "" and (not isinstance(value, str) or not value.isdigit()):
+                    fail(key, "Use a whole non-negative number")
+            if duration != "" and (
+                not isinstance(duration, str)
+                or not duration.isdigit()
+                or int(duration) < 1
+            ):
+                fail(f"{category}_rate_duration", "Use a positive whole number of minutes")
+            if description != "" and (
+                not isinstance(description, str) or len(description) > 120
+            ):
+                fail(f"{category}_rate_description", "Use a short custom rate description")
     if required:
         for definition in definitions:
-            key = definition[0]
-            if key not in data or data[key] is None or str(data[key]).strip() == "":
+            spec = field_definition(definition, role)
+            key = spec["key"]
+            if not spec["required"]:
+                continue
+            value = data.get(key)
+            if (
+                key not in data
+                or value is None
+                or value == ""
+                or isinstance(value, list)
+                and not value
+                or isinstance(value, str)
+                and not value.strip()
+            ):
                 fail(key, "This field is required")
+        if role == "PARKING":
+            categories = data.get("vehicle_types", [])
+            if not categories:
+                fail("vehicle_types", "Select at least one vehicle category")
+            for category in categories:
+                value = data.get(f"{category}_capacity", "")
+                if (
+                    not isinstance(value, str)
+                    or not value.isdigit()
+                    or int(value) < 1
+                ):
+                    fail(
+                        f"{category}_capacity",
+                        "Enter a positive whole space count for each selected category",
+                    )
+                model = data.get(f"{category}_rate_model", "")
+                amount = data.get(f"{category}_rate_amount", "")
+                duration = data.get(f"{category}_rate_duration", "")
+                description = data.get(f"{category}_rate_description", "")
+                if model not in PARKING_PRICING_MODELS:
+                    fail(f"{category}_rate_model", "Choose a pricing model for each selected category")
+                if not isinstance(amount, str) or not amount.isdigit():
+                    fail(f"{category}_rate_amount", "Enter a whole rupee rate for each selected category")
+                if model == "fixed_duration" and (
+                    not isinstance(duration, str)
+                    or not duration.isdigit()
+                    or int(duration) < 1
+                ):
+                    fail(f"{category}_rate_duration", "Enter a positive rate duration in minutes")
+                if model == "other" and not description.strip():
+                    fail(f"{category}_rate_description", "Describe the custom rate unit")
+    if role == "TOUR_GUIDE" and "years_experience" in data and data["years_experience"]:
+        value = data["years_experience"]
+        if not isinstance(value, str) or not value.isdigit() or int(value) > 80:
+            fail("years_experience", "Use a whole number from 0 to 80")
 
 
 @partners_bp.get("/partners/catalog")
@@ -107,10 +230,7 @@ def partner_catalog():
     return response(
         {
             "roles": catalog(),
-            "common_fields": [
-                {"key": k, "label": label, "kind": kind, "required": True}
-                for k, label, kind in COMMON_FIELDS
-            ],
+            "common_fields": [field_definition(item) for item in COMMON_FIELDS],
             "plan": plan().public(),
         }
     )
@@ -145,7 +265,7 @@ def save_partner():
         data.get("details", item.details if item else {}),
     )
     validate_fields(common, COMMON_FIELDS)
-    validate_fields(details, ROLE_DATA[role][2])
+    validate_fields(details, ROLE_DATA[role][2], role=role)
     if not item:
         item = PartnerProfile(user_id=user.id, partner_type=role)
         db.session.add(item)
@@ -195,11 +315,16 @@ def submit():
     if item.verification_status not in EDITABLE:
         raise Conflict("Application is already submitted")
     validate_fields(item.common, COMMON_FIELDS, True)
-    validate_fields(item.details, ROLE_DATA[item.partner_type][2], True)
+    validate_fields(item.details, ROLE_DATA[item.partner_type][2], True, role=item.partner_type)
     submitted = {
         d.document_type for d in PartnerDocument.query.filter_by(partner_id=item.id)
     }
-    if set(ROLE_DATA[item.partner_type][3]) - submitted:
+    required_documents = {
+        doc
+        for doc in ROLE_DATA[item.partner_type][3]
+        if item.partner_type not in {"BUS", "TOUR_GUIDE"} or doc == "identity"
+    }
+    if required_documents - submitted:
         fail("documents", "Upload every required document before submitting")
     common = item.common
     if not item.business_id:
@@ -246,6 +371,9 @@ def cancel_subscription():
     subscription = PartnerSubscription.query.filter_by(partner_id=item.id).first()
     if not subscription:
         raise Conflict("Subscription has not started")
+    from ..models.partners import StoreSubscriptionPurchase
+    if StoreSubscriptionPurchase.query.filter_by(partner_id=item.id).first():
+        raise Conflict("Manage or cancel this subscription through the app store")
     subscription.status = "CANCELLED"
     audit("subscription.cancelled", item.id)
     db.session.commit()
@@ -351,29 +479,7 @@ def billing(partner_id):
     if not subscription:
         raise Conflict("Verification must start the subscription first")
     if status == "ACTIVE":
-        reference = data.get("billing_reference", "")
-        if not isinstance(reference, str) or not 1 <= len(reference.strip()) <= 120:
-            fail(
-                "billing_reference",
-                "A confirmed external billing reference is required",
-            )
-        receipt = PartnerPayment.query.filter_by(billing_reference=reference).first()
-        if receipt:
-            if receipt.partner_id != item.id or subscription.status != "ACTIVE":
-                raise Conflict("This billing reference has already been applied")
-            return response(public(item))
-        if subscription.billing_reference != reference:
-            from ..services.sessions import aware
-
-            subscription.valid_until = max(
-                utc_now(), aware(subscription.valid_until)
-            ) + timedelta(days=30)
-            subscription.billing_reference = reference
-            db.session.add(
-                PartnerPayment(partner_id=item.id, billing_reference=reference)
-            )
-        elif subscription.status != "ACTIVE":
-            raise Conflict("This billing reference has already been applied")
+        raise Conflict("Active subscriptions must be verified through the configured app store")
     subscription.status = status
     audit("subscription." + status.lower(), item.id)
     db.session.commit()

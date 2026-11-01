@@ -57,7 +57,7 @@ Send JSON with `Content-Type: application/json`. Lists use `page` and `limit`; `
   business_document). A 201 response returns id, url, mime_type, size and is_public.
   Photos are content-validated/re-encoded; sanitized PDF business documents
   require owner/admin authentication to download. Only upload references owned
-  by the caller can be attached to reports or businesses. Azure storage is
+  by the caller can be attached to reports or businesses. Google Cloud Storage is
   required in production; local development persists to instance/uploads.
 
 ## Owner and driver operations

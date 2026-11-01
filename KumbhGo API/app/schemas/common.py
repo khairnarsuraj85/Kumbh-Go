@@ -82,13 +82,30 @@ def model_payload(model, allowed, required=()):
         elif isinstance(col.type, DateTime):
             data[key] = timestamp(value, key)
         elif isinstance(col.type, JSON):
-            if key in {"images", "photos", "documents", "stops", "scheduled_times"}:
+            if key in {"images", "photos", "documents", "stops", "scheduled_times", "amenities", "cuisines"}:
                 if not isinstance(value, list) or len(value) > 100:
                     fail(key, "Use an array of at most 100 items")
                 if key in {"images", "photos", "documents"} and any(
-                    not isinstance(x, str) or len(x) > 500 for x in value
+                    not (
+                        isinstance(x, str)
+                        and len(x) <= 500
+                        or key in {"images", "photos"}
+                        and isinstance(x, dict)
+                        and set(x) <= {"url", "category", "position"}
+                        and isinstance(x.get("url"), str)
+                        and len(x["url"]) <= 500
+                        and isinstance(x.get("category", "other"), str)
+                        and isinstance(x.get("position", 0), int)
+                        and not isinstance(x.get("position", 0), bool)
+                    )
+                    for x in value
                 ):
-                    fail(key, "Use a list of file URLs")
+                    fail(key, "Use a list of file URLs or supported image entries")
+                if key in {"amenities", "cuisines"} and any(
+                    not isinstance(x, str) or not x.strip() or len(x) > 80
+                    for x in value
+                ):
+                    fail(key, "Use a list of short text values")
             elif not isinstance(value, dict):
                 fail(key, "Use an object")
         elif isinstance(col.type, String):
@@ -105,8 +122,26 @@ def model_payload(model, allowed, required=()):
                 fail(key, "Invalid phone")
     enums = {
         "language": {"en-IN", "hi-IN", "mr-IN"},
-        "hotel_type": {"hotel", "lodge", "dharamshala", "dormitory", "homestay"},
-        "food_type": {"vegetarian", "vegan", "non_vegetarian", "mixed"},
+        "hotel_type": {
+            "hotel",
+            "lodge",
+            "dharamshala",
+            "dormitory",
+            "homestay",
+            "guest_house",
+            "hostel",
+            "other",
+        },
+        "food_type": {
+            "vegetarian",
+            "vegan",
+            "non_vegetarian",
+            "mixed",
+            "VEG",
+            "NON_VEG",
+            "EGG",
+            "OTHER",
+        },
         "priority": {"normal", "high", "urgent"},
     }
     categories = {
@@ -127,15 +162,16 @@ def model_payload(model, allowed, required=()):
     for field, choices in enums.items():
         if field in data and data[field] not in choices:
             fail(field, "Unsupported value")
-    for field in ("photos", "images", "documents", "photo_url"):
+    for field in ("photos", "images", "documents", "photo_url", "image"):
         if not data.get(field):
             continue
         from flask_jwt_extended import get_jwt_identity
         from ..models.security import Upload
         from ..extensions import db
 
-        urls = data[field] if isinstance(data[field], list) else [data[field]]
-        for url in urls:
+        values = data[field] if isinstance(data[field], list) else [data[field]]
+        for value in values:
+            url = value.get("url") if isinstance(value, dict) else value
             prefix = "/api/v1/uploads/"
             item = (
                 db.session.get(Upload, url[len(prefix) :])
@@ -145,7 +181,7 @@ def model_payload(model, allowed, required=()):
             if (
                 not item
                 or item.owner_id != get_jwt_identity()
-                or (field != "documents" and not item.is_public)
+                or (field != "documents" and (not item.is_public or item.purpose != "photo"))
             ):
                 fail(
                     field,

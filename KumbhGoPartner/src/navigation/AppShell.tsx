@@ -1,14 +1,14 @@
-import { useKit, Page } from '../shared/components/Kit';
+import { useKit, Page, LoadingState } from '../shared/components/Kit';
 import { NavigationBar } from '@zoontek/react-native-navigation-bar';
 import React from 'react';
-import { StatusBar, ActivityIndicator } from 'react-native';
+import { StatusBar } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { PartnerSessionProvider } from '../app/providers/PartnerSessionProvider';
 import { RootNavigation } from './RootNavigation';
 import { useLanguage } from '../core/i18n/LanguageProvider';
 
 export function AppShell() {
-  const { navigationTheme, scheme, ready, palette } = useKit();
+  const { navigationTheme, scheme, ready } = useKit();
   const { ready: languageReady } = useLanguage();
   return (
     <PartnerSessionProvider>
@@ -23,7 +23,7 @@ export function AppShell() {
           <RootNavigation />
         ) : (
           <Page>
-            <ActivityIndicator color={palette.orange} />
+            <LoadingState />
           </Page>
         )}
       </NavigationContainer>

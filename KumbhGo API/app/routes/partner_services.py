@@ -104,6 +104,14 @@ def service_detail(partner_id):
 def service_request(partner_id):
     profile = PartnerProfile.query.filter_by(id=partner_id).with_for_update().first()
     if (
+        profile
+        and profile.partner_type == "TOUR_GUIDE"
+        and access(profile)["allowed"]
+    ):
+        from .guide_partners import create_guide_request
+
+        return create_guide_request(profile, payload())
+    if (
         not profile
         or profile.partner_type not in {"CAB", "OTHER"}
         or not access(profile)["allowed"]

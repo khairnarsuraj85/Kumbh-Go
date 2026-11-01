@@ -10,6 +10,8 @@ const findValue = name => {
 
 const environment = findValue('environment');
 const apiUrl = findValue('apiUrl');
+if (process.env.PLATFORM_NAME && !process.env.KUMBHGO_GOOGLE_MAPS_IOS_KEY?.trim())
+  throw new Error('iOS releases require KUMBHGO_GOOGLE_MAPS_IOS_KEY. Run npm run configure:maps first.');
 if (environment !== 'production')
   throw new Error('Release builds require APP_ENV=production. Run npm run configure first.');
 if (!apiUrl)

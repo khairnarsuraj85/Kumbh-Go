@@ -40,14 +40,19 @@ const roleDetails: Record<
     features: ['Vehicle', 'Availability', 'Ride requests'],
   },
   PARKING: {
-    label: 'Parking',
+    label: 'Parking Facility',
     category: 'parking',
-    features: ['Capacity', 'Availability', 'Bookings'],
+    features: ['Facility profile', 'Capacity', 'Pricing', 'Availability', 'Reservations'],
   },
   BUS: {
     label: 'Bus operator',
     category: 'transport',
     features: ['Vehicle', 'Routes', 'Schedules'],
+  },
+  TOUR_GUIDE: {
+    label: 'Tourist Guide / Local Guide',
+    category: 'local_service',
+    features: ['Guide profile', 'Tour experiences', 'Availability', 'Inquiries'],
   },
   OTHER: {
     label: 'Other service',
@@ -91,6 +96,13 @@ export function createDevelopmentPartnerCatalog(
         fields: [],
         documents: [],
         features: role.features,
+        settings: partnerType === 'PARKING'
+          ? {
+              facility_types: ['OPEN_AIR', 'COVERED', 'MULTI_LEVEL', 'PRIVATE_LOT', 'OTHER'],
+              vehicle_categories: ['two_wheeler', 'car', 'auto_rickshaw', 'bus', 'other'],
+              pricing_models: ['hourly', 'fixed_duration', 'daily', 'other'],
+            }
+          : undefined,
       },
     ],
     common_fields: [],
@@ -127,6 +139,15 @@ export function createDevelopmentPartnerProfile(
       amenities: 'Wi-Fi, parking',
       check_in: '12:00',
       check_out: '11:00',
+      guide_name: 'Nashik Local Guide',
+      introduction: 'Development preview guide profile.',
+      biography: '',
+      operating_area: 'Nashik',
+      service_locations: ['nashik'],
+      languages: ['en-IN', 'hi-IN'],
+      years_experience: '0',
+      specializations: ['local_sightseeing'],
+      service_categories: ['local_sightseeing'],
     },
     operations: {
       route: 'Nashik city loop',
@@ -143,6 +164,8 @@ export function createDevelopmentPartnerProfile(
         status: 'TRIAL',
         valid_until: validUntil,
         trial_started_at: new Date().toISOString(),
+        billing_store: null,
+        store_product_id: null,
         plan,
       },
     },

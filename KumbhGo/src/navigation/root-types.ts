@@ -7,7 +7,7 @@ export type RootParams = {
   Directory: { category: string; title: string };
   Detail: { category: string; id: string };
   Account:
-    | { section?: 'profile' | 'saved' | 'bookings' | 'notifications' }
+    | { section?: 'profile' | 'saved' | 'bookings' | 'orders' | 'notifications' }
     | undefined;
   LostFound: undefined;
   Ride: undefined;

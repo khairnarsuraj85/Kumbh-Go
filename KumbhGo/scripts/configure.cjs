@@ -25,9 +25,6 @@ if (environment === 'production') {
     throw new Error('Production API URL cannot point to localhost.');
 }
 const config = {
-  mapTileUrl:
-    process.env.KUMBHGO_MAP_TILE_URL ||
-    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   apiUrl: url.replace(/\/$/, ''),
   sentryDsn: process.env.SENTRY_DSN || '',
   environment,

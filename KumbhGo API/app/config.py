@@ -32,14 +32,12 @@ class Config:
     JWT_REFRESH_CSRF_COOKIE_PATH = "/"
     JWT_COOKIE_CSRF_PROTECT = True
     MAX_CONTENT_LENGTH = UPLOAD_MAX_BYTES + 65536
-    STORAGE_PROVIDER = os.getenv("STORAGE_PROVIDER", "local")
+    STORAGE_PROVIDER = os.getenv("STORAGE_PROVIDER", "local").strip().lower()
     UPLOAD_DIRECTORY = os.getenv(
         "UPLOAD_DIRECTORY",
         str(Path(__file__).resolve().parents[1] / "instance" / "uploads"),
     )
-    AZURE_STORAGE_CONNECTION_STRING = os.getenv("AZURE_STORAGE_CONNECTION_STRING", "")
-    AZURE_STORAGE_ACCOUNT_URL = os.getenv("AZURE_STORAGE_ACCOUNT_URL", "")
-    AZURE_STORAGE_CONTAINER = os.getenv("AZURE_STORAGE_CONTAINER", "uploads")
+    GOOGLE_CLOUD_STORAGE_BUCKET = os.getenv("GOOGLE_CLOUD_STORAGE_BUCKET", "").strip()
     TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
     TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
     TWILIO_VERIFY_SERVICE_SID = os.getenv("TWILIO_VERIFY_SERVICE_SID", "")
@@ -47,6 +45,30 @@ class Config:
     FARE_BASE = float(os.getenv("FARE_BASE", "25"))
     FARE_PER_KM = float(os.getenv("FARE_PER_KM", "18"))
     EXPO_ACCESS_TOKEN = os.getenv("EXPO_ACCESS_TOKEN", "")
+    RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "").strip()
+    RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+    RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "").strip()
+    RAZORPAY_TIMEOUT_SECONDS = float(os.getenv("RAZORPAY_TIMEOUT_SECONDS", "12"))
+    STORE_ACCOUNT_ID_SECRET = os.getenv("STORE_ACCOUNT_ID_SECRET", "").strip()
+    GOOGLE_PLAY_PACKAGE_NAME = os.getenv(
+        "GOOGLE_PLAY_PACKAGE_NAME", "com.kumbhgopartner"
+    ).strip()
+    GOOGLE_PLAY_PRODUCT_ID = os.getenv(
+        "GOOGLE_PLAY_PRODUCT_ID", "partner_monthly"
+    ).strip()
+    GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = os.getenv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "")
+    GOOGLE_PUBSUB_AUDIENCE = os.getenv("GOOGLE_PUBSUB_AUDIENCE", "").strip()
+    GOOGLE_PUBSUB_SERVICE_ACCOUNT_EMAIL = os.getenv(
+        "GOOGLE_PUBSUB_SERVICE_ACCOUNT_EMAIL", ""
+    ).strip()
+    APPLE_PARTNER_BUNDLE_ID = os.getenv(
+        "APPLE_PARTNER_BUNDLE_ID", "com.kumbhgo.partner"
+    ).strip()
+    APPLE_PARTNER_PRODUCT_ID = os.getenv(
+        "APPLE_PARTNER_PRODUCT_ID", "com.kumbhgo.partner.monthly"
+    ).strip()
+    APPLE_APP_ID = os.getenv("APPLE_APP_ID", "").strip()
+    APPLE_ROOT_CERTIFICATES_PATH = os.getenv("APPLE_ROOT_CERTIFICATES_PATH", "").strip()
     RATELIMIT_DEFAULT = "200 per minute"
     TESTING = False
 
@@ -96,9 +118,11 @@ def validate_production(config):
         )
     ):
         errors.append("Twilio Verify configuration")
-    if config["STORAGE_PROVIDER"] != "azure" or not (
-        config["AZURE_STORAGE_ACCOUNT_URL"] or config["AZURE_STORAGE_CONNECTION_STRING"]
-    ):
-        errors.append("Azure private blob storage configuration")
+    storage_provider = str(config.get("STORAGE_PROVIDER", "")).strip().lower()
+    if storage_provider == "gcs":
+        if not config.get("GOOGLE_CLOUD_STORAGE_BUCKET"):
+            errors.append("Google Cloud Storage bucket configuration")
+    else:
+        errors.append("private Google Cloud Storage provider (gcs)")
     if errors:
         raise RuntimeError("Unsafe production configuration: " + ", ".join(errors))

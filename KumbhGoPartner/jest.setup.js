@@ -23,7 +23,11 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     setItem: jest.fn().mockResolvedValue(undefined),
   },
 }));
-jest.mock('@sentry/react-native', () => ({ init: jest.fn() }));
+jest.mock('@sentry/react-native', () => ({
+  init: jest.fn(),
+  withScope: callback => callback({ setTag: jest.fn() }),
+  captureException: jest.fn(),
+}));
 jest.mock('lucide-react-native', () => {
   const { View } = require('react-native');
   return Object.fromEntries(
@@ -47,9 +51,12 @@ jest.mock('lucide-react-native', () => {
       'Car',
       'Bus',
       'CheckCircle2',
+      'Check',
       'FileCheck2',
       'CalendarDays',
       'Store',
+      'Bike',
+      'FileText',
     ].map(name => [name, View]),
   );
 });

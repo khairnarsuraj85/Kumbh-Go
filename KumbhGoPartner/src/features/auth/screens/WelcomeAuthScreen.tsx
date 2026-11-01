@@ -1,13 +1,25 @@
 import { BrandLogo } from '../../../shared/components/BrandLogo';
 import React, { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Text, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ShieldCheck } from 'lucide-react-native';
+import {
+  BedDouble,
+  Bus,
+  Car,
+  CheckCircle2,
+  Compass,
+  ParkingCircle,
+  ShieldCheck,
+  Store,
+  Utensils,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { request, setSessionTokens } from '../../../core/api/api-client';
 import { PUBLIC_CONFIG } from '../../../core/config/public-config';
 import { createDevelopmentPartnerUser } from '../../../core/config/development-preview';
 import { SessionPayload } from '../../../core/types/api';
 import type { PartnerType } from '../../onboarding/types/partner';
+import { capturePartnerFailure } from '../../../core/monitoring';
 import { useSession } from '../../../app/providers/SessionProvider';
 import { useLanguage } from '../../../core/i18n/LanguageProvider';
 import type { Language } from '../../../core/i18n/LanguageProvider';
@@ -20,6 +32,93 @@ import {
   Message,
   useKit,
 } from '../../../shared/components/Kit';
+import { SacredMotionScene } from '../../../shared/components/SacredMotionScene';
+
+const businessTypes: Array<{
+  type: PartnerType;
+  title: string;
+  description: string;
+  Icon: LucideIcon;
+}> = [
+  { type: 'AUTO_RICKSHAW', title: 'Auto rickshaw', description: 'Local rides', Icon: Car },
+  { type: 'CAB', title: 'Cab / taxi', description: 'Private journeys', Icon: Car },
+  { type: 'HOTEL', title: 'Hotel / stay', description: 'Rooms and stays', Icon: BedDouble },
+  { type: 'RESTAURANT', title: 'Restaurant', description: 'Meals and pickup', Icon: Utensils },
+  { type: 'PARKING', title: 'Parking', description: 'Parking spaces', Icon: ParkingCircle },
+  { type: 'BUS', title: 'Bus operator', description: 'Routes and trips', Icon: Bus },
+  { type: 'TOUR_GUIDE', title: 'Tour guide', description: 'Local experiences', Icon: Compass },
+  { type: 'OTHER', title: 'Other service', description: 'Local services', Icon: Store },
+];
+
+const styles = StyleSheet.create({
+  welcomeScene: { position: 'absolute', right: -44, top: 14, opacity: 0.74 },
+  welcomeHeroTitle: { maxWidth: '78%' },
+  welcomeHeroCopy: { maxWidth: '76%' },
+  roleGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  roleCard: {
+    width: '47.5%',
+    minHeight: 126,
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 13,
+    justifyContent: 'space-between',
+  },
+  roleCardPressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
+  roleCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  roleIcon: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 13,
+  },
+  roleTitle: { fontFamily: 'PlusJakartaSans-SemiBold', fontSize: 14, lineHeight: 19 },
+  roleDescription: { fontFamily: 'PlusJakartaSans-Regular', fontSize: 12, lineHeight: 17 },
+});
+
+function BusinessTypeChoice({
+  title,
+  description,
+  Icon,
+  selected,
+  onPress,
+}: (typeof businessTypes)[number] & { selected: boolean; onPress: () => void }) {
+  const { palette } = useKit();
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={t(title)}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.roleCard,
+        {
+          backgroundColor: selected ? palette.light : palette.surface,
+          borderColor: selected ? palette.orange : palette.line,
+        },
+        pressed && styles.roleCardPressed,
+      ]}
+    >
+      <View style={styles.roleCardTop}>
+        <View style={[styles.roleIcon, { backgroundColor: selected ? palette.orange : palette.light }]}>
+          <Icon color={selected ? palette.onPrimary : palette.orange} size={20} />
+        </View>
+        {selected ? <CheckCircle2 color={palette.orange} size={19} /> : null}
+      </View>
+      <View>
+        <Text style={[styles.roleTitle, { color: palette.ink }]}>{t(title)}</Text>
+        <Text style={[styles.roleDescription, { color: palette.muted }]}>{t(description)}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
 export function WelcomeAuthScreen() {
   const { palette, ui } = useKit();
 
@@ -28,7 +127,7 @@ export function WelcomeAuthScreen() {
     'welcome',
   );
   const { language, setLanguage, t } = useLanguage();
-  const [role, setRole] = useState('HOTEL');
+  const [role, setRole] = useState<PartnerType>('AUTO_RICKSHAW');
   const [register, setRegister] = useState(false);
   const [otp, setOtp] = useState(false);
   const [challenge, setChallenge] = useState('');
@@ -79,6 +178,7 @@ export function WelcomeAuthScreen() {
       !password
     ) {
       setError('');
+      await AsyncStorage.setItem('partner_type', role);
       signIn(createDevelopmentPartnerUser(role as PartnerType));
       return;
     }
@@ -132,6 +232,7 @@ export function WelcomeAuthScreen() {
       ]);
       signIn(result.data.user);
     } catch (e) {
+      capturePartnerFailure('partner', 'authentication', e);
       setError(e instanceof Error ? e.message : 'Sign in failed.');
     } finally {
       setBusy(false);
@@ -149,14 +250,17 @@ export function WelcomeAuthScreen() {
             </View>
           </View>
           <View style={ui.welcomeHero}>
+            <View style={styles.welcomeScene}>
+              <SacredMotionScene partner size={220} />
+            </View>
             <Text style={[ui.eyebrow, ui.inverse]}>
               {t('PARTNER WITH KUMBHGO')}
             </Text>
             <View style={ui.grow}>
-              <Text accessibilityRole="header" style={ui.welcomeHeroTitle}>
+              <Text accessibilityRole="header" style={[ui.welcomeHeroTitle, styles.welcomeHeroTitle]}>
                 {t('Your business.\nOur shared journey.')}
               </Text>
-              <Text style={[ui.body, ui.welcomeHeroCopy]}>
+              <Text style={[ui.body, ui.welcomeHeroCopy, styles.welcomeHeroCopy]}>
                 {t(
                   'Welcome pilgrims. Manage your service and bookings in one place.',
                 )}
@@ -190,8 +294,9 @@ export function WelcomeAuthScreen() {
             key={value}
             label={label}
             selected={language === value}
+            fullWidth
             onPress={() => {
-              void setLanguage(value as Language);
+              setLanguage(value as Language);
             }}
           />
         ))}
@@ -206,25 +311,25 @@ export function WelcomeAuthScreen() {
       <Page withoutTabs back={back}>
         <Heading
           eyebrow="PARTNER WITH KUMBHGO"
-          title="What do you offer?"
-          subtitle="Your workspace and verification requirements will match your service."
+          title="Choose your business type"
+          subtitle="One partner account supports your service, property, or business."
         />
-        {[
-          ['HOTEL', 'Hotel / stay'],
-          ['RESTAURANT', 'Restaurant'],
-          ['AUTO_RICKSHAW', 'Auto rickshaw'],
-          ['CAB', 'Cab'],
-          ['PARKING', 'Parking'],
-          ['BUS', 'Bus operator'],
-          ['OTHER', 'Other service'],
-        ].map(([value, label]) => (
-          <Choice
-            key={value}
-            label={label}
-            selected={role === value}
-            onPress={() => setRole(value)}
-          />
-        ))}
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={t('Choose your business type')}
+          style={ui.headingGroup}
+        >
+          <View style={styles.roleGrid}>
+            {businessTypes.map(item => (
+              <BusinessTypeChoice
+                key={item.type}
+                {...item}
+                selected={role === item.type}
+                onPress={() => setRole(item.type)}
+              />
+            ))}
+          </View>
+        </View>
         <Button title="Continue" onPress={() => setStep('auth')} />
       </Page>
     );
@@ -235,7 +340,7 @@ export function WelcomeAuthScreen() {
         title={register ? 'Start your journey' : 'Welcome back'}
         subtitle={
           register
-            ? 'Create an account to save your plans and keep everything together.'
+              ? 'Create a KumbhGo partner account and submit your business for verification.'
             : 'Your journey continues here.'
         }
       />

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { getCurrentLocation } from '../../../services/location/location-service';
-import { Image, Text, View } from 'react-native';
+import { Alert, Image, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { pick, types } from '@react-native-documents/picker';
 import { launchImageLibrary } from 'react-native-image-picker';
@@ -11,6 +11,15 @@ import { request } from '../../../core/api/api-client';
 import { API_BASE_URL } from '../../../core/config/env';
 import { useLanguage } from '../../../core/i18n/LanguageProvider';
 import { Partner, PartnerType } from '../types/partner';
+import { TransportOnboardingScreen } from '../../transport/screens/TransportOnboardingScreen';
+import { isTransportPartnerType } from '../../transport/config/transport-config';
+import { BusOperationsPanel } from '../../transport/screens/BusOperationsScreen';
+import { GuideManagementPanel } from '../../guide/screens/GuideServicesScreen';
+import type { BusInventoryCounts } from '../../transport/types/bus';
+import { capturePartnerFailure } from '../../../core/monitoring';
+import { deletePartnerPhoto, uploadPartnerPhoto } from '../../media/api/media-api';
+import { PartnerSubscriptionCard } from '../../../shared/components/PartnerSubscriptionCard';
+import { PartnerSubscriptionManager } from '../../subscription/PartnerSubscriptionManager';
 import {
   Page,
   Heading,
@@ -18,9 +27,10 @@ import {
   Choice,
   Field,
   Message,
+  LoadingState,
   useKit,
 } from '../../../shared/components/Kit';
-export function PartnerOnboardingScreen() {
+function LegacyPartnerOnboardingScreen() {
   const { palette, ui } = useKit();
   const { t } = useLanguage();
 
@@ -36,11 +46,24 @@ export function PartnerOnboardingScreen() {
       phone: user?.phone || '',
     },
   );
-  const [details, setDetails] = useState<Record<string, string>>(
+  const [details, setDetails] = useState<Record<string, string | number | string[]>>(
     profile?.details || {},
   );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [parkingPhotoCategory, setParkingPhotoCategory] = useState('entrance');
+  const [busSetupCounts, setBusSetupCounts] = useState<BusInventoryCounts>({
+    services: 0,
+    routes: 0,
+    vehicles: 0,
+    trips: 0,
+  });
+  const finalStep = role === 'BUS' || role === 'TOUR_GUIDE' ? 4 : 3;
+  const stepTitles = role === 'BUS'
+    ? ['Your service', 'Tell us about your business', 'Operator profile', 'Services, routes & vehicles', 'Verify operator']
+    : role === 'TOUR_GUIDE'
+      ? ['Your service', 'Guide contact and operating area', 'Guide profile', 'Tour experiences and availability', 'Verify your guide profile']
+      : ['Your service', 'Tell us about your business', 'A few service details', 'Verify your business'];
   useEffect(() => {
     if (!profile)
       AsyncStorage.getItem('partner_type').then(value => {
@@ -52,7 +75,7 @@ export function PartnerOnboardingScreen() {
   if (!catalog || !definition)
     return (
       <Page>
-        <Heading title="Loading your setup…" />
+        <LoadingState label="Loading your setup…" />
       </Page>
     );
   const editable =
@@ -75,6 +98,14 @@ export function PartnerOnboardingScreen() {
     return r.data;
   };
   async function next() {
+    if (role === 'BUS' && step === 3 && (
+      busSetupCounts.services < 1 ||
+      busSetupCounts.routes < 1 ||
+      busSetupCounts.vehicles < 1
+    )) {
+      setMessage('Add at least one service, route and vehicle before continuing.');
+      return;
+    }
     setBusy(true);
     setMessage('');
     try {
@@ -153,8 +184,87 @@ export function PartnerOnboardingScreen() {
       setBusy(false);
     }
   }
+  async function addParkingFacilityPhoto(category: string) {
+    let uploadedUrl = '';
+    setBusy(true);
+    setMessage('');
+    try {
+      const selected = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+        maxWidth: 1800,
+        maxHeight: 1800,
+        quality: 0.8,
+      });
+      if (selected.didCancel) return;
+      const photo = selected.assets?.[0];
+      if (selected.errorCode || !photo?.uri)
+        throw new Error(selected.errorMessage || 'Could not select a photo.');
+      const draft = await save();
+      const result = await uploadPartnerPhoto({
+        uri: photo.uri,
+        type: photo.type || 'image/jpeg',
+        name: photo.fileName || 'parking-facility.jpg',
+      });
+      uploadedUrl = result.data.url;
+      const current = Array.isArray(draft.details.facility_photos)
+        ? draft.details.facility_photos.filter((value): value is string => typeof value === 'string')
+        : [];
+      const nextDetails = {
+        ...draft.details,
+        facility_photos: [...current, `${category}::${uploadedUrl}`],
+      };
+      const saved = await request<Partner>('/partners/me', {
+        method: 'PUT',
+        body: JSON.stringify({partner_type: role, common: draft.common, details: nextDetails}),
+      });
+      setDetails(nextDetails);
+      update(saved.data);
+      setMessage('Facility photo added to your saved application.');
+    } catch (error) {
+      if (uploadedUrl) await deletePartnerPhoto(uploadedUrl).catch(() => undefined);
+      capturePartnerFailure('parking', 'upload_facility_photo', error);
+      setMessage(error instanceof Error ? error.message : 'Could not save the facility photo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  function confirmRemoveParkingPhoto(value: string) {
+    const [, url] = value.split('::', 2);
+    Alert.alert(t('Remove this facility photo?'), t('The photo will be removed from your saved application.'), [
+      {text: t('Keep photo'), style: 'cancel'},
+      {
+        text: t('Remove'),
+        style: 'destructive',
+        onPress: () => {
+          (async () => {
+            setBusy(true);
+            setMessage('');
+            try {
+              const current = Array.isArray(details.facility_photos)
+                ? details.facility_photos.filter((item): item is string => typeof item === 'string')
+                : [];
+              const nextDetails = {...details, facility_photos: current.filter(item => item !== value)};
+              const result = await request<Partner>('/partners/me', {
+                method: 'PUT',
+                body: JSON.stringify({partner_type: role, common, details: nextDetails}),
+              });
+              setDetails(nextDetails);
+              update(result.data);
+              await deletePartnerPhoto(url);
+              setMessage('Facility photo removed.');
+            } catch (error) {
+              capturePartnerFailure('parking', 'remove_facility_photo', error);
+              setMessage(error instanceof Error ? error.message : 'Could not remove this facility photo.');
+            } finally {
+              setBusy(false);
+            }
+          })();
+        },
+      },
+    ]);
+  }
   if (!editable) {
-    const sub = profile.access.subscription;
     return (
       <Page>
         <View style={ui.row}>
@@ -178,27 +288,8 @@ export function PartnerOnboardingScreen() {
             <Text style={ui.body}>{profile.review_note}</Text>
           )}
         </View>
-        <View style={ui.card}>
-          <Text style={ui.eyebrow}>{t(sub.status.replace(/_/g, ' '))}</Text>
-          <Text style={ui.heading}>
-            ₹{sub.plan.monthly_price_minor / 100} / month
-          </Text>
-          <Text style={ui.body}>
-            {sub.plan.trial_days}{t(' days free after approval. ')}
-            {sub.valid_until
-              ? t('Access until ') +
-                new Date(sub.valid_until).toLocaleDateString() +
-                '.'
-              : ''}
-          </Text>
-          <Text style={ui.body}>
-            {t(
-              sub.status === 'NOT_STARTED'
-                ? 'Your trial starts when verification is approved.'
-                : 'Contact your KumbhGo administrator to confirm billing or reactivate your membership.',
-            )}
-          </Text>
-        </View>
+        <PartnerSubscriptionCard subscription={profile.access.subscription} />
+        <PartnerSubscriptionManager />
         <Button
           title="Refresh status"
           busy={busy}
@@ -222,21 +313,36 @@ export function PartnerOnboardingScreen() {
   return (
     <Page back={step > 0 ? () => setStep(step - 1) : undefined}>
       <Heading
-        eyebrow={t('PARTNER SETUP') + ' · ' + (step + 1) + ' / 4'}
-        title={
-          [
-            'Your service',
-            'Tell us about your business',
-            'A few service details',
-            'Verify your business',
-          ][step]
-        }
+        eyebrow={t('PARTNER SETUP') + ' · ' + (step + 1) + ' / ' + (finalStep + 1)}
+        title={stepTitles[step]}
         subtitle={
-          step === 3
+          step === finalStep
             ? 'Upload clear PDF documents. These are private and visible only to you and authorized reviewers.'
-            : 'Your progress is saved as you continue.'
+            : role === 'BUS' && step === 3
+              ? 'Add your first service, route and vehicle. Trips can be scheduled after setup.'
+              : role === 'TOUR_GUIDE' && step === 3
+                ? 'Add tour drafts and configured guiding hours. Date requests still need your confirmation.'
+              : 'Your progress is saved as you continue.'
         }
       />
+      <View
+        accessibilityRole="progressbar"
+        accessibilityLabel={t('Partner setup progress')}
+        accessibilityValue={{
+          min: 1,
+          max: finalStep + 1,
+          now: step + 1,
+          text: `${step + 1} of ${finalStep + 1}`,
+        }}
+        style={ui.progressTrack}
+      >
+        <View
+          style={[
+            ui.progressFill,
+            { width: `${((step + 1) / (finalStep + 1)) * 100}%` },
+          ]}
+        />
+      </View>
       {profile?.review_note && <Message text={profile.review_note} />}
       <Message text={message} />
       {step === 0 ? (
@@ -245,6 +351,7 @@ export function PartnerOnboardingScreen() {
             key={item.type}
             label={item.label}
             selected={role === item.type}
+            fullWidth
             onPress={() => {
               setRole(item.type);
               setDetails({});
@@ -313,18 +420,130 @@ export function PartnerOnboardingScreen() {
           />
         </>
       ) : step === 2 ? (
-        definition.fields.map(field => (
-          <Field
-            key={field.key}
-            label={field.label + ' *'}
-            value={details[field.key] || ''}
-            onChangeText={value =>
-              setDetails(current => ({ ...current, [field.key]: value }))
-            }
-          />
-        ))
+        definition.fields.map(field => {
+          if (role === 'PARKING' && ['pricing', 'facility_photos'].includes(field.key)) return null;
+          if (
+            role === 'PARKING' &&
+            (field.key.endsWith('_capacity') || field.key.includes('_rate_')) &&
+            !((details.vehicle_types as string[] | undefined) ?? []).includes(
+              field.key.replace(/_(capacity|rate_.*)$/, ''),
+            )
+          ) return null;
+          const value = details[field.key];
+          const options = field.options ?? [];
+          const display = (option: string) =>
+            option
+              .replace(/_/g, ' ')
+              .replace(/\b\w/g, character => character.toUpperCase());
+          if (field.kind === 'select' || field.kind === 'multiselect') {
+            const selected = Array.isArray(value)
+              ? value
+              : typeof value === 'string' && value
+                ? value.split(',').map(item => item.trim())
+                : [];
+            return (
+              <View key={field.key} style={ui.card}>
+                <Text style={ui.heading}>
+                  {t(field.label)}{field.required ? ' *' : ''}
+                </Text>
+                {options.map(option => (
+                  <Choice
+                    key={option}
+                    label={display(option)}
+                    fullWidth
+                    selectionMode={field.kind === 'multiselect' ? 'multiple' : 'single'}
+                    selected={
+                      field.kind === 'select'
+                        ? value === option
+                        : selected.includes(option)
+                    }
+                    onPress={() =>
+                      setDetails(current => {
+                        if (field.kind === 'select')
+                          return { ...current, [field.key]: option };
+                        const currentItems = Array.isArray(current[field.key])
+                          ? (current[field.key] as string[])
+                          : [];
+                        return {
+                          ...current,
+                          [field.key]: currentItems.includes(option)
+                            ? currentItems.filter(item => item !== option)
+                            : [...currentItems, option],
+                        };
+                      })
+                    }
+                  />
+                ))}
+              </View>
+            );
+          }
+          return (
+            <Field
+              key={field.key}
+              label={field.label + (field.required ? ' *' : '')}
+              multiline={field.kind === 'multiline'}
+              numberOfLines={field.kind === 'multiline' ? 4 : 1}
+              keyboardType={
+                role === 'PARKING' &&
+                (field.key.endsWith('_capacity') || field.key.endsWith('_rate_amount') || field.key.endsWith('_rate_duration'))
+                  ? 'number-pad'
+                  : 'default'
+              }
+              value={String(value ?? '')}
+              onChangeText={text =>
+                setDetails(current => ({ ...current, [field.key]: text }))
+              }
+            />
+          );
+        })
+      ) : step === 3 && role === 'BUS' ? (
+        <BusOperationsPanel setupMode onInventoryChange={setBusSetupCounts} />
+      ) : step === 3 && role === 'TOUR_GUIDE' ? (
+        <GuideManagementPanel setupMode />
       ) : (
         <>
+          {role === 'PARKING' ? (() => {
+            const categories = definition.media_categories ?? [];
+            const selectedCategory = categories.includes(parkingPhotoCategory)
+              ? parkingPhotoCategory
+              : categories[0] ?? 'other';
+            const photos = Array.isArray(details.facility_photos)
+              ? details.facility_photos.filter((item): item is string => typeof item === 'string')
+              : [];
+            return (
+              <View style={ui.card}>
+                <Text style={ui.heading}>{t('Parking facility photos')}</Text>
+                <Text style={ui.body}>{t('These public photos show your facility. Keep private verification documents in the document upload section.')}</Text>
+                <View style={ui.wrap}>
+                  {categories.map(category => (
+                    <Choice
+                      key={category}
+                      label={category.replace(/_/g, ' ')}
+                      selected={selectedCategory === category}
+                      onPress={() => setParkingPhotoCategory(category)}
+                    />
+                  ))}
+                </View>
+                <Button title="Add facility photo" busy={busy} onPress={() => addParkingFacilityPhoto(selectedCategory)} />
+                {photos.map(value => {
+                  const [category, url] = value.split('::', 2);
+                  return (
+                    <View key={value} style={ui.card}>
+                      <Image
+                        accessibilityLabel={`${category} facility photo`}
+                        source={{uri: url.startsWith('http') ? url : API_BASE_URL + url}}
+                        style={ui.mediaImageCompact}
+                        resizeMode="cover"
+                      />
+                      <Text style={ui.body}>{t(category.replace(/_/g, ' '))}</Text>
+                      <Button quiet title="Remove photo" busy={busy} onPress={() => confirmRemoveParkingPhoto(value)} />
+                    </View>
+                  );
+                })}
+                {!photos.length ? <Text style={ui.caption}>{t('No facility photos added yet.')}</Text> : null}
+              </View>
+            );
+          })() : null}
           {definition.documents.map(doc => {
             const uploaded = profile?.documents.some(
               item => item.document_type === doc.key,
@@ -333,7 +552,9 @@ export function PartnerOnboardingScreen() {
               <View key={doc.key} style={ui.card}>
                 <View style={ui.row}>
                   {uploaded && <CheckCircle2 color={palette.green} />}
-                  <Text style={[ui.heading, ui.grow]}>{t(doc.label)}</Text>
+                  <Text style={[ui.heading, ui.grow]}>
+                    {t(doc.label)}{doc.required ? '' : ` · ${t('Optional where applicable')}`}
+                  </Text>
                 </View>
                 <Button
                   quiet
@@ -354,10 +575,10 @@ export function PartnerOnboardingScreen() {
         </>
       )}
       <Button
-        title={step < 3 ? 'Save & continue' : 'Submit for verification'}
+        title={step < finalStep ? 'Save & continue' : 'Submit for verification'}
         busy={busy}
         onPress={
-          step < 3
+          step < finalStep
             ? next
             : async () => {
                 setBusy(true);
@@ -388,5 +609,47 @@ export function PartnerOnboardingScreen() {
         }}
       />
     </Page>
+  );
+}
+
+export function PartnerOnboardingScreen() {
+  const { profile } = useWorkspace();
+  const [transportRole, setTransportRole] = useState<
+    'AUTO_RICKSHAW' | 'CAB' | null
+  >(isTransportPartnerType(profile?.partner_type) ? profile.partner_type : null);
+  const [resolved, setResolved] = useState(Boolean(profile));
+
+  useEffect(() => {
+    if (profile) {
+      setTransportRole(
+        isTransportPartnerType(profile.partner_type) ? profile.partner_type : null,
+      );
+      setResolved(true);
+      return;
+    }
+    let active = true;
+    AsyncStorage.getItem('partner_type').then(value => {
+      if (!active) return;
+      setTransportRole(isTransportPartnerType(value) ? value : null);
+      setResolved(true);
+    }).catch(() => {
+      if (active) setResolved(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile]);
+
+  if (!resolved) {
+    return (
+      <Page withoutTabs>
+        <LoadingState label="Loading your setup…" />
+      </Page>
+    );
+  }
+  return transportRole ? (
+    <TransportOnboardingScreen partnerType={transportRole} />
+  ) : (
+    <LegacyPartnerOnboardingScreen />
   );
 }

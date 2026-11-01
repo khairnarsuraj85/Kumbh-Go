@@ -6,16 +6,19 @@ import {
   setSessionTokens,
 } from '../src/core/api/api-client';
 import { sanitizeEvent } from '../src/core/monitoring';
-const response = (status: number, data: unknown) =>
-  ({
+const response = (status: number, data: unknown) => {
+  const body = JSON.stringify({
+    success: status < 400,
+    data,
+    error: status >= 400 ? { message: 'Unavailable' } : undefined,
+  });
+  return {
     ok: status < 400,
     status,
-    json: async () => ({
-      success: status < 400,
-      data,
-      error: status >= 400 ? { message: 'Unavailable' } : undefined,
-    }),
-  } as Response);
+    text: async () => body,
+    json: async () => JSON.parse(body),
+  } as Response;
+};
 beforeEach(async () => {
   jest.clearAllMocks();
   await clearSession();

@@ -6,9 +6,23 @@ jest.mock('@zoontek/react-native-navigation-bar', () => ({
   NavigationBar: () => null,
 }));
 /* eslint-env jest */
-jest.mock('react-native-webview', () => ({
-  WebView: require('react-native').View,
+jest.mock('react-native-razorpay', () => ({
+  __esModule: true,
+  default: {
+    open: jest.fn().mockRejectedValue(new Error('Native checkout is unavailable in Jest.')),
+  },
 }));
+jest.mock('react-native-maps', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  class MapView extends React.Component {
+    fitToCoordinates = jest.fn();
+    animateToRegion = jest.fn();
+    render() { return React.createElement(View, this.props); }
+  }
+  function Marker(props) { return React.createElement(View, props); }
+  return { __esModule: true, default: MapView, Marker, PROVIDER_GOOGLE: 'google' };
+});
 jest.mock('@react-native-community/datetimepicker', () => ({
   __esModule: true,
   default: require('react-native').View,
