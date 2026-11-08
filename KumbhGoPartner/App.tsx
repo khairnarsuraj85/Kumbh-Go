@@ -8,16 +8,19 @@ import {
   SafeAreaProvider,
 } from 'react-native-safe-area-context';
 import { AppShell } from './src/navigation/AppShell';
+import { AppErrorBoundary } from './src/shared/components/AppErrorBoundary';
 
 function App() {
   return (
-    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <LanguageProvider>
-        <ThemeProvider>
-          <AppShell />
-        </ThemeProvider>
-      </LanguageProvider>
-    </SafeAreaProvider>
+    <AppErrorBoundary>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <LanguageProvider>
+          <ThemeProvider>
+            <AppShell />
+          </ThemeProvider>
+        </LanguageProvider>
+      </SafeAreaProvider>
+    </AppErrorBoundary>
   );
 }
 

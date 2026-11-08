@@ -31,10 +31,18 @@ export function interpretLocationPermissions(
 
 export async function getCurrentLocation(): Promise<LocationResult> {
   if (Platform.OS === 'android') {
-    const result = await PermissionsAndroid.requestMultiple([
-      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-      PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
-    ]);
+    let result: Record<string, string>;
+    try {
+      result = await PermissionsAndroid.requestMultiple([
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+        PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+      ]);
+    } catch {
+      return {
+        state: 'unavailable',
+        message: 'Could not request location permission. Retry or enter coordinates manually.',
+      };
+    }
     const permissionFailure = interpretLocationPermissions(result);
     if (permissionFailure) return permissionFailure;
   } else {

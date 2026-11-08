@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 
 # Load local settings before Config captures them; deployed environment wins.
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+load_dotenv(Path(__file__).resolve().parents[1] / ".env.local", override=False)
 
 
 class Config:
@@ -18,12 +19,22 @@ class Config:
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-in-production")
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", "sqlite:///kumbh_mitra.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")
+    # Credentialed web sessions cannot use a wildcard CORS origin. Keep local
+    # React Native Metro and the admin Vite server explicit by default.
+    CORS_ORIGINS = os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:8081,http://localhost:5174,http://127.0.0.1:5174"
+        if APP_ENV == "development"
+        else "*",
+    )
     RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://")
     UPLOAD_MAX_BYTES = int(os.getenv("UPLOAD_MAX_BYTES", str(10 * 1024 * 1024)))
     OTP_ENABLED = os.getenv("OTP_ENABLED", "false").lower() == "true"
     OTP_MOCK_CODE = os.getenv("OTP_MOCK_CODE", "000000")
     OTP_PROVIDER = os.getenv("OTP_PROVIDER", "disabled")
+    DEV_ADMIN_LOGIN_BYPASS = (
+        os.getenv("DEV_ADMIN_LOGIN_BYPASS", "false").strip().lower() == "true"
+    )
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=15)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
     JWT_COOKIE_SECURE = APP_ENV not in {"development", "testing"}

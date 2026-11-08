@@ -1,4 +1,6 @@
-from flask import Blueprint
+from flask import Blueprint, request
+from flask_jwt_extended import get_jwt_identity
+from sqlalchemy import or_
 from .. import error_response, response
 from ..extensions import db
 from ..models import (
@@ -10,13 +12,40 @@ from ..models import (
     Parking,
     Restaurant,
     User,
+    RestaurantOrder,
+    PaymentTransaction,
 )
-from ..utils.api import auth_required, list_response
+from ..models.security import AuditEvent
+from ..models.entities import utc_now
+from ..utils.api import auth_required, list_response, pagination_params
 from ..schemas.common import model_payload
 from .management import audit
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/v1/admin")
 ADMIN_ROLES = {"admin", "super_admin"}
+
+
+def serialized_page(query, serializer):
+    page, limit = pagination_params()
+    if page is None:
+        return error_response("VALIDATION_ERROR", "Invalid pagination", 400)
+    result = query.paginate(page=page, per_page=limit, error_out=False)
+    return response(
+        [serializer(item) for item in result.items],
+        pagination={
+            "page": page,
+            "limit": limit,
+            "total": result.total,
+            "total_pages": result.pages,
+        },
+    )
+
+
+@admin_bp.get("/health")
+@auth_required(ADMIN_ROLES)
+def health():
+    db.session.execute(db.select(1)).scalar_one()
+    return response({"status": "healthy", "checked_at": utc_now().isoformat()})
 
 
 @admin_bp.get("/dashboard")
@@ -34,6 +63,111 @@ def dashboard():
             "pending_approvals": Business.query.filter_by(status="pending").count(),
         }
     )
+
+
+@admin_bp.get("/users")
+@auth_required(ADMIN_ROLES)
+def users():
+    query = User.query
+    search = request.args.get("q", "").strip()
+    if search:
+        query = query.filter(
+            or_(
+                User.name.ilike(f"%{search}%"),
+                User.phone.ilike(f"%{search}%"),
+                User.email.ilike(f"%{search}%"),
+            )
+        )
+    if request.args.get("role"):
+        query = query.filter(User.role == request.args["role"])
+    if request.args.get("active") in {"true", "false"}:
+        query = query.filter(User.is_active.is_(request.args["active"] == "true"))
+
+    def admin_user(item):
+        data = item.public()
+        data["is_active"] = item.is_active
+        return data
+
+    return serialized_page(query.order_by(User.created_at.desc()), admin_user)
+
+
+@admin_bp.patch("/users/<user_id>/status")
+@auth_required(ADMIN_ROLES)
+def user_status(user_id):
+    actor = db.session.get(User, get_jwt_identity())
+    item = db.session.get(User, user_id)
+    if not item:
+        return error_response("NOT_FOUND", "User not found", 404)
+    data = request.get_json(silent=True) or {}
+    if set(data) != {"is_active"} or not isinstance(data["is_active"], bool):
+        return error_response("VALIDATION_ERROR", "is_active must be boolean", 400)
+    if item.id == actor.id and not data["is_active"]:
+        return error_response("CONFLICT", "You cannot suspend your own account", 409)
+    if item.role in ADMIN_ROLES and actor.role != "super_admin":
+        return error_response("FORBIDDEN", "Only a super administrator can manage administrators", 403)
+    item.is_active = data["is_active"]
+    audit("user.activated" if item.is_active else "user.suspended", item.id)
+    db.session.commit()
+    result = item.public()
+    result["is_active"] = item.is_active
+    return response(result, "User status updated")
+
+
+@admin_bp.get("/kumbh/updates")
+@auth_required(ADMIN_ROLES)
+def all_updates():
+    return list_response(KumbhUpdate.query.order_by(KumbhUpdate.created_at.desc()))
+
+
+@admin_bp.get("/emergency")
+@auth_required(ADMIN_ROLES)
+def all_emergency_contacts():
+    return list_response(EmergencyContact.query.order_by(EmergencyContact.created_at.desc()))
+
+
+@admin_bp.get("/bookings")
+@auth_required(ADMIN_ROLES)
+def all_bookings():
+    query = Booking.query
+    if request.args.get("status"):
+        query = query.filter(Booking.status == request.args["status"])
+    return list_response(query.order_by(Booking.created_at.desc()))
+
+
+@admin_bp.get("/restaurant-orders")
+@auth_required(ADMIN_ROLES)
+def all_restaurant_orders():
+    query = RestaurantOrder.query
+    if request.args.get("status"):
+        query = query.filter(RestaurantOrder.status == request.args["status"])
+    return list_response(query.order_by(RestaurantOrder.created_at.desc()))
+
+
+@admin_bp.get("/payments")
+@auth_required(ADMIN_ROLES)
+def all_payments():
+    query = PaymentTransaction.query
+    if request.args.get("status"):
+        query = query.filter(PaymentTransaction.status == request.args["status"])
+    return list_response(query.order_by(PaymentTransaction.created_at.desc()))
+
+
+@admin_bp.get("/audit-events")
+@auth_required(ADMIN_ROLES)
+def audit_events():
+    def serialize(item):
+        actor = db.session.get(User, item.actor_id)
+        return {
+            "id": item.id,
+            "actor_id": item.actor_id,
+            "actor_name": actor.name if actor else "Unknown administrator",
+            "action": item.action,
+            "resource_id": item.resource_id,
+            "request_id": item.request_id,
+            "created_at": item.created_at.isoformat(),
+        }
+
+    return serialized_page(AuditEvent.query.order_by(AuditEvent.created_at.desc()), serialize)
 
 
 @admin_bp.get("/businesses")

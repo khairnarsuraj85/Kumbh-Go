@@ -1,5 +1,6 @@
 from flask import Blueprint, request
 from flask_jwt_extended import get_jwt_identity
+from sqlalchemy.exc import IntegrityError
 
 from .. import error_response, response
 from ..extensions import db
@@ -75,7 +76,7 @@ def save_place():
     db.session.add(saved)
     try:
         db.session.commit()
-    except Exception:
+    except IntegrityError:
         db.session.rollback()
         return error_response("CONFLICT", "Place is already saved", 409)
     return response(saved.public(), "Place saved successfully", 201)

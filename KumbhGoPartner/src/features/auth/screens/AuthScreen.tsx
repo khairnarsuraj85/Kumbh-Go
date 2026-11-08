@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { login } from '../api/auth-api';
-import { request } from '../../../core/api/api-client';
+import { request, setSessionTokens } from '../../../core/api/api-client';
 import { SessionPayload } from '../../../core/types/api';
 import { radii, spacing, typography } from '../../../core/theme/theme';
 import { useAppTheme } from '../../../core/theme/ThemeProvider';
@@ -38,6 +38,12 @@ export function AuthScreen() {
             }),
           })
         : await login({ phone, password });
+      if (registering) {
+        await setSessionTokens(
+          result.data.access_token,
+          result.data.refresh_token ?? null,
+        );
+      }
       signIn(result.data.user);
     } catch (error) {
       setMessage(

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DateField } from '../../../shared/components/DateField';
-import { Image, Linking, Text, View } from 'react-native';
+import { Image, Linking, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { MapPin } from 'lucide-react-native';
 import { RootNavigation, RootParams } from '../../../navigation/root-types';
@@ -17,6 +17,7 @@ import { createRestaurantOrder } from '../../orders/api/orders-api';
 import { savePlace } from '../../saved-places/api/saved-places-api';
 import { useLanguage } from '../../../app/providers/LanguageProvider';
 import { API_BASE_URL } from '../../../core/config/env';
+import { googleDirectionsUrl } from '../../../shared/maps/google-maps-url';
 import {
   Page,
   Heading,
@@ -29,6 +30,10 @@ import {
   Tile,
   useKit,
 } from '../../../shared/components/Kit';
+const styles = StyleSheet.create({
+  galleryImage: {width: '100%', height: 150, borderRadius: 14},
+  menuImage: {width: '100%', height: 170, borderRadius: 14},
+});
 export function DirectoryScreen() {
   const { t } = useLanguage();
   const { ui } = useKit();
@@ -345,6 +350,33 @@ export function DetailScreen() {
     item.is_active === true &&
     typeof item.business_id === 'string' &&
     item.business_id.length > 0;
+  const isBusRoute =
+    params.category === 'bus/routes' ||
+    params.category === 'bus/partner-routes';
+  const routeOrigin =
+    params.category === 'bus/partner-routes' ? item?.start_location : item?.from;
+  const routeDestination =
+    params.category === 'bus/partner-routes' ? item?.destination : item?.to;
+  const routeStops = Array.isArray(item?.stops) ? item.stops : [];
+  const openGoogleDirections = (
+    origin: unknown,
+    destination: unknown,
+    waypoints: unknown[] = [],
+  ) => {
+    const url = googleDirectionsUrl({
+      origin,
+      destination,
+      waypoints,
+      travelMode: 'transit',
+    });
+    if (!url) {
+      setMessage(t('Route location is unavailable.'));
+      return;
+    }
+    Linking.openURL(url).catch(() =>
+      setMessage(t('Unable to open Google Maps.')),
+    );
+  };
   return (
     <Page back={() => nav.goBack()}>
       <Heading
@@ -470,6 +502,31 @@ export function DetailScreen() {
               <Text style={ui.caption}>{t('Schedule information only. No live bus location or seat availability is provided.')}</Text>
             </View>
           ) : null}
+          {params.category === 'bus/routes' ? (
+            <View style={ui.card}>
+              <Text style={ui.body}>{t('Route number')}: {String(item.route_number ?? '—')}</Text>
+              <Text style={ui.body}>{t('Route')}: {String(item.from ?? '—')} → {String(item.to ?? '—')}</Text>
+              <Text style={ui.body}>{t('Fare')}: {typeof item.fare === 'number' ? `₹${item.fare}` : '—'}</Text>
+              <Text style={ui.body}>{t('Duration')}: {typeof item.duration === 'number' ? `${item.duration} ${t('minutes')}` : '—'}</Text>
+              <Text style={ui.body}>{t('Scheduled times')}: {Array.isArray(item.scheduled_times) ? item.scheduled_times.map(String).join(' · ') || '—' : '—'}</Text>
+              <Text style={ui.body}>{t('Stops')}: {routeStops.map(stop => typeof stop === 'string' ? stop : String((stop as Record<string, unknown>)?.name ?? '')).filter(Boolean).join(' · ') || t('No intermediate stops listed.')}</Text>
+            </View>
+          ) : null}
+          {isBusRoute ? (
+            <View style={ui.card}>
+              <Text style={ui.heading}>{t('Continue in Google Maps')}</Text>
+              <Text style={ui.caption}>{t('Google Maps calculates the directions. This is not an official Citilinc timetable, live bus location, or guaranteed bus path.')}</Text>
+              <Button
+                title={t('View route in Google Maps')}
+                onPress={() => openGoogleDirections(routeOrigin, routeDestination, routeStops)}
+              />
+              <Button
+                quiet
+                title={t('Directions to boarding point')}
+                onPress={() => openGoogleDirections(undefined, routeOrigin)}
+              />
+            </View>
+          ) : null}
           {Array.isArray(item.cuisines) && item.cuisines.length > 0 ? (
             <Text style={ui.body}>
               {t('Cuisine')}: {item.cuisines.map(String).join(', ')}
@@ -579,7 +636,7 @@ export function DetailScreen() {
                     key={`${entry.id}-photo-${index}`}
                     accessibilityLabel={entry.name || t('Business photo')}
                     source={{uri}}
-                    style={{width: '100%', height: 150, borderRadius: 14}}
+                    style={styles.galleryImage}
                     resizeMode="cover"
                   />
                 ) : null;
@@ -588,7 +645,7 @@ export function DetailScreen() {
                 <Image
                   accessibilityLabel={entry.name || t('Menu item photo')}
                   source={{uri: photoUri(entry.image)!}}
-                  style={{width: '100%', height: 170, borderRadius: 14}}
+                  style={styles.menuImage}
                   resizeMode="cover"
                 />
               ) : null}

@@ -16,6 +16,9 @@ node_modules/
 **/android/app/debug.keystore
 **/android/replay_pid*.log
 dist/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
 .expo/
 frontend/android/
 frontend/ios/

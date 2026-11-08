@@ -1,7 +1,12 @@
+import logging
+
 from ..extensions import db
 from ..models import Notification
 from ..models.security import PushDevice, PushDelivery
 from .providers import send_push
+
+
+logger = logging.getLogger(__name__)
 
 
 def notify(user_id, title, message, path="/bookings", notification_type="booking"):
@@ -38,6 +43,12 @@ def deliver_pending():
             row.status = "accepted"
             sent += 1
         except Exception:
+            logger.exception(
+                "Push delivery failed delivery_id=%s device_id=%s attempt=%s",
+                row.id,
+                row.device_id,
+                row.attempts,
+            )
             row.status = "failed" if row.attempts >= 5 else "pending"
     db.session.commit()
     return sent

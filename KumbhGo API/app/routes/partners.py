@@ -46,6 +46,7 @@ def public(profile):
         "operations": profile.operations,
         "verification_status": profile.verification_status,
         "review_note": profile.review_note,
+        "updated_at": profile.updated_at.isoformat() if profile.updated_at else None,
         "documents": [
             {"document_type": d.document_type, "upload_id": d.upload_id}
             for d in PartnerDocument.query.filter_by(partner_id=profile.id)

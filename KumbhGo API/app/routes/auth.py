@@ -9,6 +9,7 @@ from flask_jwt_extended import (
     unset_jwt_cookies,
 )
 from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy.exc import IntegrityError
 from .. import error_response, response
 from ..extensions import db, limiter
 from ..models import User
@@ -51,7 +52,15 @@ def register():
     )
     user.set_password(data["password"])
     db.session.add(user)
-    db.session.flush()
+    try:
+        db.session.flush()
+    except IntegrityError:
+        # The pre-check above gives the usual fast response, while the unique
+        # constraints remain authoritative when registrations race.
+        db.session.rollback()
+        return error_response(
+            "CONFLICT", "A user with these credentials already exists", 409
+        )
     return token_response(user, status=201)
 
 
@@ -63,6 +72,31 @@ def login():
     if not user or not user.is_active or not user.check_password(data["password"]):
         return error_response("UNAUTHORIZED", "Invalid credentials", 401)
     return token_response(user)
+
+
+@auth_bp.post("/development/admin-login")
+@limiter.limit("10 per minute")
+def development_admin_login():
+    """Local development shortcut; deliberately unavailable in every other environment."""
+    if (
+        current_app.config["APP_ENV"] != "development"
+        or not current_app.config["DEV_ADMIN_LOGIN_BYPASS"]
+        or request.remote_addr not in {
+        "127.0.0.1",
+        "::1",
+        }
+    ):
+        return error_response("NOT_FOUND", "Resource not found", 404)
+    user = (
+        User.query.filter(User.role.in_({"admin", "super_admin"}), User.is_active.is_(True))
+        .order_by(User.created_at.asc())
+        .first()
+    )
+    if not user:
+        return error_response(
+            "CONFLICT", "Create a local administrator before using development login", 409
+        )
+    return token_response(user, cookie_session=True)
 
 
 @auth_bp.post("/refresh")

@@ -10,6 +10,8 @@ jest.mock('@react-native-community/geolocation', () => ({
   getCurrentPosition: jest.fn(),
   requestAuthorization: jest.fn(),
 }));
+const { AccessibilityInfo } = require('react-native');
+AccessibilityInfo.isReduceMotionEnabled = jest.fn().mockResolvedValue(true);
 jest.mock('react-native-keychain', () => ({
   ACCESSIBLE: { WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'device-only' },
   setGenericPassword: jest.fn().mockResolvedValue(true),
@@ -25,7 +27,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 jest.mock('@sentry/react-native', () => ({
   init: jest.fn(),
-  withScope: callback => callback({ setTag: jest.fn() }),
+  withScope: callback => callback({ setTag: jest.fn(), setExtra: jest.fn() }),
   captureException: jest.fn(),
 }));
 jest.mock('lucide-react-native', () => {

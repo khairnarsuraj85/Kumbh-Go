@@ -7,6 +7,7 @@ from werkzeug.exceptions import Conflict, NotFound
 from PIL import Image, UnidentifiedImageError
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
+from sqlalchemy.exc import SQLAlchemyError
 from .. import response, error_response
 from ..extensions import db, limiter
 from ..models import Business, Hotel, LostFoundItem, Parking, Restaurant, User
@@ -178,9 +179,21 @@ def upload():
         purpose=purpose,
         is_public=purpose != "business_document",
     )
-    store_file(item.storage_key, data, mime)
+    storage_key = item.storage_key
+    store_file(storage_key, data, mime)
     db.session.add(item)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        try:
+            delete_file(storage_key)
+        except Exception:
+            current_app.logger.exception(
+                "Could not remove upload %s after its database transaction failed",
+                storage_key,
+            )
+        raise
     return response(item.public(), "File stored", 201)
 
 
@@ -216,7 +229,21 @@ def delete_upload(upload_id):
         return error_response("FORBIDDEN", "Only your public photos may be deleted", 403)
     if photo_is_referenced(item):
         raise Conflict("Remove this photo from the business or menu before deleting it")
-    delete_file(item.storage_key)
+    storage_key = item.storage_key
+    mime_type = item.mime_type
+    content = read_file(storage_key)
+    delete_file(storage_key)
     db.session.delete(item)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        try:
+            store_file(storage_key, content, mime_type)
+        except Exception:
+            current_app.logger.exception(
+                "Could not restore upload %s after its database transaction failed",
+                storage_key,
+            )
+        raise
     return response(None, "Photo deleted")

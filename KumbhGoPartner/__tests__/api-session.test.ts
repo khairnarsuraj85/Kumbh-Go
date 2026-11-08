@@ -7,15 +7,19 @@ import {
 } from '../src/core/api/api-client';
 import { sanitizeEvent } from '../src/core/monitoring';
 const response = (status: number, data: unknown) =>
-  ({
-    ok: status < 400,
-    status,
-    json: async () => ({
+  {
+    const envelope = {
       success: status < 400,
       data,
       error: status >= 400 ? { message: 'Unavailable' } : undefined,
-    }),
+    };
+    return ({
+    ok: status < 400,
+    status,
+    text: async () => JSON.stringify(envelope),
+    json: async () => envelope,
   } as Response);
+  };
 beforeEach(async () => {
   jest.clearAllMocks();
   await clearSession();
@@ -78,6 +82,31 @@ test('private multipart uploads leave the boundary header to the native transpor
   const options = (fetch as jest.Mock).mock.calls[0][1];
   expect(options.headers['Content-Type']).toBeUndefined();
   expect(options.headers.Authorization).toBe('Bearer a');
+});
+test('preserves an HTTP error status when the response is not JSON', async () => {
+  (fetch as jest.Mock).mockResolvedValueOnce({
+    ok: false,
+    status: 502,
+    text: async () => '<html>Bad gateway</html>',
+  });
+  await expect(request('/bookings')).rejects.toMatchObject({status: 502});
+});
+test('restores in-memory tokens when secure storage fails', async () => {
+  await setSessionTokens('old-access', 'old-refresh');
+  (Keychain.setGenericPassword as jest.Mock).mockRejectedValueOnce(
+    new Error('Keychain unavailable'),
+  );
+  await expect(setSessionTokens('new-access', 'new-refresh')).rejects.toThrow(
+    'Keychain unavailable',
+  );
+  (fetch as jest.Mock).mockResolvedValueOnce(response(200, {}));
+  await request('/users/me');
+  expect(fetch).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      headers: expect.objectContaining({Authorization: 'Bearer old-access'}),
+    }),
+  );
 });
 test('Sentry event has no request, user, breadcrumb, message or local-variable data', () => {
   const event = {

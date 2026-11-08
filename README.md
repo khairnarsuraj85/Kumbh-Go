@@ -5,6 +5,7 @@ This repository is the consolidated source of truth for the KumbhGo ecosystem:
 - KumbhGo API — Flask REST backend
 - KumbhGo — customer/traveler mobile app
 - KumbhGoPartner — partner/business mobile app
+- KumbhGoAdmin — secure operations website
 
 The project is structured so the backend is shared and both mobile apps consume the same API contract, with business ownership enforced server-side.
 
@@ -15,6 +16,7 @@ Kumbh Mitra/
 ├── KumbhGo API/
 ├── KumbhGo/
 ├── KumbhGoPartner/
+├── KumbhGoAdmin/
 ├── docs/
 ├── .github/
 ├── .env.example

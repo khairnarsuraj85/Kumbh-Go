@@ -65,6 +65,36 @@ def _store_token_hash(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _sync_partner_subscription(partner_id):
+    """Project all verified store purchases into one effective entitlement."""
+    subscription = PartnerSubscription.query.filter_by(
+        partner_id=partner_id
+    ).with_for_update().first()
+    if not subscription:
+        return None
+    purchases = StoreSubscriptionPurchase.query.filter_by(
+        partner_id=partner_id
+    ).with_for_update().all()
+    if not purchases:
+        return subscription
+    now = datetime.now(timezone.utc)
+    active = [
+        item
+        for item in purchases
+        if item.status == "ACTIVE" and _iso_datetime(item.expires_at) > now
+    ]
+    if active:
+        effective = max(active, key=lambda item: _iso_datetime(item.expires_at))
+        subscription.status = "ACTIVE"
+    else:
+        effective = max(purchases, key=lambda item: _iso_datetime(item.expires_at))
+        subscription.status = (
+            "REVOKED" if effective.status == "REVOKED" else "EXPIRED"
+        )
+    subscription.valid_until = effective.expires_at
+    return subscription
+
+
 def _mark_restaurant_payment_captured(transaction, payment_id):
     refund_states = {"refund_pending", "refund_failed", "refunded"}
     was_captured = transaction.status in {"captured", *refund_states}
@@ -436,9 +466,8 @@ def _save_store_purchase(profile, verified, notification_id=None):
     subscription = PartnerSubscription.query.filter_by(partner_id=profile.id).with_for_update().first()
     if not subscription:
         subscription = start_trial(profile)
-    subscription.status = purchase.status
-    subscription.valid_until = purchase.expires_at
     db.session.flush()
+    subscription = _sync_partner_subscription(profile.id)
     return purchase, subscription
 
 
@@ -869,12 +898,8 @@ def apple_store_notification():
                 )
                 stored.last_notification_id = notification_id
                 stored.last_notification_signed_date_ms = signed_date_ms
-                subscription = PartnerSubscription.query.filter_by(
-                    partner_id=stored.partner_id
-                ).with_for_update().first()
-                if subscription:
-                    subscription.status = stored.status
-                    subscription.valid_until = stored.expires_at
+                db.session.flush()
+                _sync_partner_subscription(stored.partner_id)
     db.session.add(StoreNotification(id=notification_id, store="apple"))
     db.session.commit()
     return response(message="App Store notification accepted")
@@ -926,10 +951,8 @@ def google_play_notification():
                     stored.expires_at = verified["expires_at"]
                 except Conflict:
                     stored.status = "EXPIRED"
-            subscription = PartnerSubscription.query.filter_by(partner_id=stored.partner_id).with_for_update().first()
-            if subscription:
-                subscription.status = stored.status
-                subscription.valid_until = stored.expires_at
+            db.session.flush()
+            _sync_partner_subscription(stored.partner_id)
             stored.last_notification_id = notification_id
     db.session.add(StoreNotification(id=notification_id, store="google"))
     db.session.commit()

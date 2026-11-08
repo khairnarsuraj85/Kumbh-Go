@@ -9,6 +9,7 @@ import {
 import { AppShell } from './src/navigation/AppShell';
 import { LanguageProvider } from './src/app/providers/LanguageProvider';
 import { GoogleMapsConfiguredContext } from './src/core/config/native-map-config';
+import { AppErrorBoundary } from './src/shared/components/AppErrorBoundary';
 
 function App({
   googleMapsConfigured = false,
@@ -16,15 +17,17 @@ function App({
   googleMapsConfigured?: boolean;
 }) {
   return (
-    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <ThemeProvider>
-        <LanguageProvider>
-          <GoogleMapsConfiguredContext.Provider value={googleMapsConfigured}>
-            <AppShell />
-          </GoogleMapsConfiguredContext.Provider>
-        </LanguageProvider>
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <AppErrorBoundary>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <ThemeProvider>
+          <LanguageProvider>
+            <GoogleMapsConfiguredContext.Provider value={googleMapsConfigured}>
+              <AppShell />
+            </GoogleMapsConfiguredContext.Provider>
+          </LanguageProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </AppErrorBoundary>
   );
 }
 

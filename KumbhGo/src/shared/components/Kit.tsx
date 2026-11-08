@@ -1,4 +1,4 @@
-import React, { ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import React, { ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -92,25 +92,26 @@ export function Page({
     insets,
     !withoutTabs && Boolean(tabBarHeight),
   );
+  const entranceStyle = useMemo(
+    () => ({
+      opacity: reduceMotion ? 1 : entrance,
+      transform: [
+        {
+          translateY: reduceMotion
+            ? 0
+            : entrance.interpolate({
+                inputRange: [0, 1],
+                outputRange: [10, 0],
+              }),
+        },
+      ],
+    }),
+    [entrance, reduceMotion],
+  );
   return (
     <View testID="safe-page" style={[ui.page, padding]}>
       <Animated.View
-        style={[
-          ui.grow,
-          {
-            opacity: reduceMotion ? 1 : entrance,
-            transform: [
-              {
-                translateY: reduceMotion
-                  ? 0
-                  : entrance.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [10, 0],
-                    }),
-              },
-            ],
-          },
-        ]}
+        style={[ui.grow, entranceStyle]}
       >
         <KeyboardAvoidingView
           style={ui.grow}
